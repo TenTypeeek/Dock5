@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, CircleAlert, CircleCheck, LayoutGrid, Moon, Plus, Settings as Cog, ShieldAlert, Sun, Trash2 } from 'lucide-react';
+import { CircleAlert, CircleCheck, ShieldAlert } from 'lucide-react';
 import { invoke, listen, onSignIn, openDialog, web } from './api.js';
-import { AppContext } from './context.js';
+import { AppContext, outcomes } from './context.js';
 import { ProgressCard, TopBar, track } from './loading.jsx';
-import { Button } from './ui.jsx';
 import Guide from './Guide.jsx';
 import Mark from './Mark.jsx';
-import { Logo } from './ServerLogo.jsx';
-import Select from './Select.jsx';
+import { Header, Palette, Sidebar, firstView } from './Shell.jsx';
 import Tooltips from './Tooltip.jsx';
 import Ai from './pages/Ai.jsx';
 import Boot from './pages/Boot.jsx';
@@ -18,16 +16,19 @@ import Files from './pages/Files.jsx';
 import NewServer from './pages/NewServer.jsx';
 import Settings from './pages/Settings.jsx';
 import ServerSettings from './pages/ServerSettings.jsx';
+import Timeline from './Activity.jsx';
 
-const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings };
-const NAV = [['home', 'Home'], ['database', 'Database'], ['files', 'Files'], ['console', 'Console'], ['ai', 'AI']];
+const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline };
 const SAMPLES = 90;
 const REFRESH = 5000;
 
 export default function App() {
   const [ready, setReady] = useState(false);
   const [signIn, setSignIn] = useState(null);
-  const [page, setPage] = useState('home');
+  const [route, setRoute] = useState({ page: 'home', view: '' });
+  const go = useCallback((page, view) => setRoute({ page, view: view ?? firstView(page) }), []);
+  const [collapsed, setCollapsed] = useState(localStorage.getItem('dock5Sidebar') === 'small');
+  const [searching, setSearching] = useState(false);
   const [booting, setBooting] = useState(true);
   // null until the first answer, so screens can show placeholders.
   const [loaded, setProfiles] = useState(null);
@@ -39,7 +40,7 @@ export default function App() {
   const [settings, setSettings] = useState(null);
   const [status, setStatus] = useState({ database: {}, fxserver: {}, servers: [] });
   const [perf, setPerf] = useState(null);
-  const [history, setHistory] = useState({ cpu: [], memory: [], received: [], players: [] });
+  const [history, setHistory] = useState({ cpu: [], memory: [], core: [], received: [], players: [] });
   const [linux, setLinux] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [progress, setProgress] = useState('');
@@ -47,7 +48,6 @@ export default function App() {
   const [guide, setGuide] = useState(null);
   const [theme, setTheme] = useState(localStorage.getItem('dock5Theme') ?? 'dark');
   const [notes, setNotes] = useState([]);
-  const [showNotes, setShowNotes] = useState(false);
   const offered = useRef(new Set());
 
   const toast = useCallback((message, error = false) => {
@@ -59,8 +59,11 @@ export default function App() {
   /** Runs a backend command and shows any failure. Resolves to undefined on error. */
   const call = useCallback(async (command, args) => {
     try {
-      return (await track(invoke(command, args))) ?? true;
+      const result = (await track(invoke(command, args))) ?? true;
+      outcomes.ok += 1;
+      return result;
     } catch (e) {
+      outcomes.failed += 1;
       toast(e, true);
       return undefined;
     } finally {
@@ -122,6 +125,7 @@ export default function App() {
             ...h,
             cpu: add(h.cpu, p.cpu),
             memory: add(h.memory, p.memory_total ? (p.memory_used / p.memory_total) * 100 : 0),
+            core: add(h.core, p.cores.length ? Math.max(...p.cores) : 0),
             received: add(h.received, p.received),
           };
         });
@@ -183,14 +187,28 @@ export default function App() {
     ? ask(`Path on the server to the ${options.directory ? 'folder' : 'file'}`, { input: '' })
     : openDialog(options)), [ask]);
 
+  useEffect(() => { localStorage.setItem('dock5Sidebar', collapsed ? 'small' : 'wide'); }, [collapsed]);
+  useEffect(() => {
+    const keys = (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (e.key === 'k') { e.preventDefault(); setSearching((v) => !v); }
+      // Ctrl+B is left alone while typing.
+      if (e.key === 'b' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); setCollapsed((v) => !v); }
+    };
+    addEventListener('keydown', keys);
+    return () => removeEventListener('keydown', keys);
+  }, []);
+  const toggleTheme = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), []);
+  const allServers = useCallback(() => setBooting(true), []);
+
   const context = useMemo(() => ({
     settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer,
-    go: setPage,
+    go, route,
     profiles,
     profilesReady,
     refreshProfiles,
     register: () => setGuide('register'),
-  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, profiles, profilesReady, refreshProfiles]);
+  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, go, route, profiles, profilesReady, refreshProfiles]);
 
   if (signIn) {
     return (
@@ -208,7 +226,7 @@ export default function App() {
     return <div className="splash" aria-busy="true" aria-label="Starting Dock5"><Mark size="huge" /><i /></div>;
   }
 
-  const Current = PAGES[page];
+  const Current = PAGES[route.page];
   const overlays = <>
     {perf?.attack && (
       <div className="attack" role="alert">
@@ -233,7 +251,7 @@ export default function App() {
   if (booting) {
     return (
       <AppContext.Provider value={context}>
-        <Boot enter={() => { setPage('home'); setBooting(false); }} create={() => { setPage('create'); setBooting(false); }} />
+        <Boot enter={() => { go('home'); setBooting(false); }} create={() => { go('create'); setBooting(false); }} />
         {overlays}
       </AppContext.Provider>
     );
@@ -241,53 +259,14 @@ export default function App() {
 
   return (
     <AppContext.Provider value={context}>
-      <div className="app">
-        <header className="top">
-          <button type="button" className="brand" title="All servers" onClick={() => setBooting(true)}>
-            <Mark />
-            <span><b>Dock5</b><small>All servers</small></span>
-          </button>
-          <nav className="pill-nav">
-            {NAV.map(([id, label]) => (
-              <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
-                {label}
-              </button>
-            ))}
-          </nav>
-          <Select
-            className="server-switch"
-            label="Active server"
-            value={settings.active}
-            disabled={!server}
-            onChange={selectServer}
-            options={settings.servers.length ? settings.servers.map((s, i) => ({ value: i, label: s.name })) : [{ value: 0, label: 'No server' }]}
-          >
-            <Logo profile={profiles.find((p) => p.path === server?.path) ?? server} size={34} />
-          </Select>
-        </header>
+      <div className={`app ${collapsed ? 'small-side' : ''}`}>
+        <Sidebar collapsed={collapsed} search={() => setSearching(true)} allServers={allServers} theme={theme} toggleTheme={toggleTheme} />
+        <div className="frame">
+          <Header toggleSidebar={() => setCollapsed((v) => !v)} notes={notes} clearNotes={() => setNotes([])} />
+          <main key={`${route.page}:${route.view}:${server?.path}`}><Current /></main>
+        </div>
 
-        <aside className="dock">
-          <button type="button" title="All servers" aria-label="All servers" onClick={() => setBooting(true)}><LayoutGrid size={19} /></button>
-          <button type="button" title="New server" aria-label="New server" aria-current={page === 'create'} onClick={() => setPage('create')}><Plus size={19} /></button>
-          <button type="button" title="Settings" aria-label="Settings" aria-current={page === 'settings'} onClick={() => setPage('settings')}><Cog size={19} /></button>
-          <hr />
-          <button type="button" title="Notifications" aria-label="Notifications" onClick={() => setShowNotes((v) => !v)}>
-            <Bell size={19} />{notes.length > 0 && <i className="dot" />}
-          </button>
-          <button type="button" title="Theme" aria-label="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-            {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
-          </button>
-        </aside>
-
-        {showNotes && (
-          <div className="popover">
-            <div className="row"><b className="grow">Notifications</b>{notes.length > 0 && <Button variant="ghost" icon={Trash2} onClick={() => setNotes([])}>Clear</Button>}</div>
-            {notes.length ? notes.map((n, i) => <p key={i}>{n}</p>) : <p className="dim">Nothing to report.</p>}
-          </div>
-        )}
-
-        <main key={page}><Current /></main>
-
+        {searching && <Palette close={() => setSearching(false)} allServers={allServers} toggleTheme={toggleTheme} />}
         {overlays}
       </div>
     </AppContext.Provider>

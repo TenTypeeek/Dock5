@@ -3,10 +3,13 @@
 A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaDB. It comes as a Windows desktop app and as a web panel for Ubuntu servers.
 
 - **Server picker**: every server at a glance when Dock5 opens, then a home page for the one you choose, with its logo, players and load.
+- **Get anywhere from anywhere**: a sidebar with a server switcher, Start and Stop in the header of every screen, and Ctrl+K to search screens across all servers.
+- **Load meter**: one number from 0 to 100 for how close the machine is to full, from processor, memory and disk. It measures the machine, not the server's tick time.
+- **Timeline**: files, settings, databases and users changed through Dock5. Changes made elsewhere (WinSCP, SFTP users, txAdmin) are not listed.
 - **txAdmin stays in charge**: Dock5 creates folders and databases and starts, stops and watches servers. Setup, the console and server settings are txAdmin's.
 - **Multiple servers**: each gets random game, txAdmin and database ports. Databases can also be merged onto one port.
-- **Database**: browse, edit, query, import and back up. The manager deletes unused databases.
-- **Files**: a file manager and editor, WinSCP, and SFTP accounts limited to chosen folders.
+- **Database**: laid out like phpMyAdmin: browse, structure, SQL, search, insert, export and import. The manager deletes unused databases.
+- **Files**: a folder tree beside file cards and an editor, WinSCP, and SFTP accounts limited to chosen folders.
 - **Attack warning**: flags incoming traffic that looks like a flood. It only warns; blocking is your host's or firewall's job.
 - **Logos**: taken from the server, or upload your own.
 - **Server settings**: name, FXServer version per server, ports, slot limit and start with Dock5. Changes that need it restart the server.

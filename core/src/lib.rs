@@ -4,6 +4,7 @@ mod access;
 mod address;
 mod bridge;
 mod builds;
+mod changes;
 mod config;
 mod database;
 mod dbadmin;
@@ -67,6 +68,8 @@ pub struct App {
     pub(crate) monitor: Mutex<perf::Monitor>,
     /// Held during downloads and setup, which share one scratch folder.
     pub(crate) job: Mutex<()>,
+    /// Held while the change history is read or added to.
+    pub(crate) history: Mutex<()>,
 }
 
 fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> R<T> {
@@ -94,6 +97,7 @@ impl App {
             db_starting: Mutex::new(()),
             monitor: Default::default(),
             job: Mutex::new(()),
+            history: Mutex::new(()),
         };
         let _ = setup::adopt_txadmin(&app);
         // People with accounts expect to connect without anyone opening the panel first.
@@ -105,7 +109,11 @@ impl App {
 
     /// The single entry point both interfaces call. Blocks until the command is done.
     pub fn invoke(&self, cmd: &str, a: Value) -> R<Value> {
+        let change = changes::describe(self, cmd, &a);
         let result = self.run(cmd, a);
+        if let (Ok(_), Some(change)) = (&result, change) {
+            changes::record(self, change);
+        }
         // Sent after failures too, so the progress bar never stays behind.
         if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save") {
             (self.emit)("progress", Value::String("Done".into()));
@@ -194,6 +202,7 @@ impl App {
             "sftp_login" => out(files::login(self)?),
             "winscp_open" => out(files::winscp(self)?),
             "status" => out(services::status(self)),
+            "changes" => out(changes::list(self)),
             "logs" => {
                 let mut service: String = arg(&a, "service")?;
                 if service == "database" {

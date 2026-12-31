@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { track } from './loading.jsx';
 
 export const AppContext = createContext(null);
+/** How many actions have worked and failed, so a button can show how its own went. */
+export const outcomes = { ok: 0, failed: 0 };
 export const useApp = () => useContext(AppContext);
 
 /** Loads a value from the backend; `reload` fetches it again. */

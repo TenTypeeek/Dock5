@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, RotateCw, TerminalSquare } from 'lucide-react';
+import { TerminalSquare } from 'lucide-react';
 import { invoke, listen } from '../api.js';
 import { useApp } from '../context.js';
-import { useTxAdmin } from '../Guide.jsx';
-import { Button, Card, Chip, Page, Segmented } from '../ui.jsx';
+import { Card, Chip, Page, Segmented } from '../ui.jsx';
 
 export default function Console() {
-  const { server, status, call } = useApp();
-  const openTx = useTxAdmin();
+  const { server, status } = useApp();
   const [source, setSource] = useState('server');
   const [lines, setLines] = useState([]);
   const log = useRef(null);
@@ -31,9 +29,6 @@ export default function Console() {
       chip={<Chip><i className={`live ${status.fxserver.running ? 'on' : ''}`} />{server?.name ?? 'No server'}</Chip>}
       toolbar={<>
         <Segmented value={source} onChange={setSource} options={[{ value: 'server', label: 'Server' }, { value: 'database', label: 'MariaDB' }]} />
-        <span className="grow" />
-        {server?.txadmin && <Button icon={ExternalLink} onClick={() => openTx({ port: server.txa_port, registered: true })}>Open txAdmin</Button>}
-        <Button variant="solid" icon={RotateCw} disabled={!status.fxserver.running} onClick={async () => { await call('fx_stop'); await call('fx_start'); }}>Restart server</Button>
       </>}
     >
       <Card tone="ink" className="terminal">

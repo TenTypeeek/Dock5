@@ -1,30 +1,39 @@
+// The database screen, laid out like phpMyAdmin: databases and tables on the left, tabs on the right.
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, DatabaseZap, Download, HardDriveDownload, Play, Plus, Trash2, Upload } from 'lucide-react';
+import {
+  ChevronLeft, ChevronRight, Database as DatabaseIcon, DatabaseZap, Download, Eraser, HardDriveDownload, Play, Plus, RefreshCw, Search, Table2, Trash2, Upload,
+} from 'lucide-react';
 import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import Select from '../Select.jsx';
 import { size } from '../format.js';
-import { Button, Card, Chip, Empty, Page, Segmented } from '../ui.jsx';
+import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 import { SkeletonCard, SkeletonRows } from '../loading.jsx';
 
+const TABLE_TABS = ['Browse', 'Structure', 'SQL', 'Search', 'Insert', 'Operations'];
+const DATABASE_TABS = ['Structure', 'SQL', 'Export', 'Import'];
+
+const name = (value) => `\`${value.replaceAll('`', '``')}\``;
+const literal = (value) => `'${value.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
+/** Query results come back as columns and rows; this turns each row into an object. */
+const records = (grid) => (grid?.rows ?? []).map((row) => Object.fromEntries(grid.columns.map((c, i) => [c, row[i]])));
+
 export default function Database() {
-  const { call, server, status } = useApp();
-  const [tab, setTab] = useState('browse');
+  const { call, server, status, route } = useApp();
   const list = useLoad(() => invoke('db_overview'), [status.database.running, status.database_port]);
 
   return (
     <Page
-      title="Database"
+      title={route.view === 'manage' ? 'All databases' : 'Database'}
       chip={<Chip><i className={`live ${status.database.running ? 'on' : ''}`} />{status.database.running ? 'MariaDB running' : 'MariaDB stopped'}{status.database_port ? ` · port ${status.database_port}` : ''}</Chip>}
-      toolbar={<Segmented value={tab} onChange={setTab} options={[{ value: 'browse', label: 'Browser' }, { value: 'manage', label: 'Manager' }]} />}
     >
       {list.error ? (
         <Empty icon={DatabaseZap} text="The database is not reachable.">
-          <Button variant="solid" icon={Play} onClick={async () => { if (await call('db_start')) list.reload(); }}>Start MariaDB</Button>
+          <Button variant="solid" icon={Play} busyLabel="Starting" onClick={async () => { if (await call('db_start')) list.reload(); }}>Start MariaDB</Button>
         </Empty>
       ) : !list.data ? <SkeletonCard rows={6} />
-        : tab === 'browse' ? <Browser databases={list.data.filter((d) => d.port === status.database_port)} preferred={server?.db} reload={list.reload} />
-          : <Manager databases={list.data} reload={list.reload} activePort={status.database_port} />}
+        : route.view === 'manage' ? <Manager databases={list.data} reload={list.reload} activePort={status.database_port} />
+          : <Browser databases={list.data.filter((d) => d.port === status.database_port)} preferred={server?.db} port={status.database_port} reload={list.reload} />}
     </Page>
   );
 }
@@ -86,44 +95,131 @@ function Manager({ databases, reload, activePort: settings_port }) {
   );
 }
 
-function Browser({ databases, preferred, reload }) {
-  const { call, ask, toast, pick } = useApp();
+function Browser({ databases, preferred, port, reload }) {
+  const { call, ask } = useApp();
   const names = databases.map((d) => d.name);
   const [chosen, setChosen] = useState(null);
   const db = names.includes(chosen) ? chosen : names.includes(preferred) ? preferred : names[0] ?? '';
   const [table, setTable] = useState('');
-  const [page, setPage] = useState(0);
-  const [sql, setSql] = useState('');
-  const [results, setResults] = useState(null);
-  const file = useRef(null);
+  const [tab, setTab] = useState('Structure');
+  const [filter, setFilter] = useState('');
   const tables = useLoad(() => (db ? invoke('db_tables', { db }) : Promise.resolve([])), [db]);
-  const rows = useLoad(() => (table ? invoke('db_rows', { db, table, page }) : Promise.resolve(null)), [db, table, page]);
 
-  useEffect(() => { setTable(''); setPage(0); setResults(null); }, [db]);
-
-  const run = async () => {
-    const text = sql.trim();
-    if (!text) return;
-    const risky = /\b(drop|truncate)\b/i.test(text) || /\b(delete|update)\b(?![\s\S]*\bwhere\b)/i.test(text);
-    if (risky && !(await ask(`This can destroy data in "${db}" and cannot be undone:\n\n${text.slice(0, 400)}`, { confirm: 'Run it' }))) return;
-    const grids = await call('db_query', { db, sql: text });
-    if (grids) { setResults(grids); tables.reload(); rows.reload(); }
+  const openDatabase = (next) => { setChosen(next); setTable(''); setTab('Structure'); setFilter(''); };
+  const openTable = (next, to = 'Browse') => { setTable(next); setTab(to); };
+  const create = async () => {
+    const given = await ask('Name of the new database', { input: '', confirm: 'Create' });
+    if (given && (await call('db_create', { name: given }))) { openDatabase(given.trim()); reload(); }
   };
+  const shown = (tables.data ?? []).filter((t) => t.toLowerCase().includes(filter.toLowerCase()));
+  const tabs = table ? TABLE_TABS : DATABASE_TABS;
+  const props = { db, table, openTable, reload: tables.reload };
 
-  const confirmImport = (name) => ask(`Run ${name} against "${db}"? It can overwrite existing tables.`, { confirm: 'Import' });
-  const imported = () => { toast('Import finished'); tables.reload(); rows.reload(); };
-  const importFile = async () => {
-    if (web) return file.current.click();
-    const path = await pick({ filters: [{ name: 'SQL', extensions: ['sql'] }] });
-    if (path && (await confirmImport(path)) && (await call('db_import', { db, file: path }))) imported();
-  };
-  const upload = async (e) => {
-    const chosenFile = e.target.files[0];
-    e.target.value = '';
-    if (chosenFile && (await confirmImport(chosenFile.name)) && (await call('db_import_text', { db, sql: await chosenFile.text() }))) imported();
-  };
+  return (
+    <div className="pma">
+      <nav className="pma-tree" aria-label="Databases and tables">
+        <Button icon={Plus} onClick={create}>New database</Button>
+        <label className="pma-filter"><Search size={14} /><input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter tables" aria-label="Filter tables" /></label>
+        <ul>
+          {names.map((n) => (
+            <li key={n}>
+              <button type="button" className="db" aria-expanded={n === db} aria-current={n === db && !table ? 'page' : undefined} onClick={() => openDatabase(n)}>
+                <ChevronRight size={14} className="turn" /><DatabaseIcon size={15} /><span>{n}</span>
+              </button>
+              {n === db && (
+                <ul>
+                  {tables.loading && <li><SkeletonRows rows={4} /></li>}
+                  {shown.map((t) => (
+                    <li key={t}><button type="button" title={t} aria-current={t === table ? 'page' : undefined} onClick={() => openTable(t)}><Table2 size={14} /><span>{t}</span></button></li>
+                  ))}
+                  {tables.data && !shown.length && <li className="dim">{filter ? 'No match' : 'No tables'}</li>}
+                </ul>
+              )}
+            </li>
+          ))}
+          {!names.length && <li className="dim">No databases yet.</li>}
+        </ul>
+      </nav>
 
+      <div className="pma-main">
+        <ol className="trail">
+          <li>MariaDB:{port}</li>
+          {db && <li><button type="button" onClick={() => openDatabase(db)}>{db}</button></li>}
+          {table && <li><b>{table}</b></li>}
+        </ol>
+        <div className="tabs" role="tablist">
+          {tabs.map((t) => <button type="button" role="tab" key={t} aria-selected={t === tab} onClick={() => setTab(t)}>{t}</button>)}
+        </div>
+        {!db ? <Empty icon={DatabaseIcon} text="Create a database to start." />
+          : <div className="pma-body" key={`${db}/${table}/${tab}`}>
+            {tab === 'Browse' && <Browse {...props} />}
+            {tab === 'Structure' && (table ? <Columns {...props} /> : <Tables {...props} />)}
+            {tab === 'SQL' && <Sql {...props} />}
+            {tab === 'Search' && <Find {...props} />}
+            {tab === 'Insert' && <Insert {...props} />}
+            {tab === 'Operations' && <Operations {...props} />}
+            {tab === 'Export' && <Export {...props} />}
+            {tab === 'Import' && <Import {...props} />}
+          </div>}
+      </div>
+    </div>
+  );
+}
+
+function Failed({ error }) {
+  return <p className="warning">{error}</p>;
+}
+
+/** The tables of a database, with what you can do to each. */
+function Tables({ db, openTable, reload }) {
+  const list = useLoad(() => invoke('db_query', { db, sql: 'SELECT TABLE_NAME AS name, TABLE_ROWS AS total, DATA_LENGTH + INDEX_LENGTH AS bytes, ENGINE AS engine, TABLE_COLLATION AS collation FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME' }), [db]);
+  const drop = useTableActions(db, () => { reload(); list.reload(); });
+  if (list.error) return <Failed error={list.error} />;
+  if (!list.data) return <SkeletonCard rows={6} />;
+  const rows = records(list.data[0]);
+  if (!rows.length) return <p className="dim">This database has no tables. Import a .sql file or create one from the SQL tab.</p>;
+  return (
+    <div className="panel scroll">
+      <table><thead><tr><th>Table</th><th>Actions</th><th className="right">Rows</th><th>Engine</th><th>Collation</th><th className="right">Size</th></tr></thead><tbody>
+        {rows.map((r) => (
+          <tr key={r.name}>
+            <td><button type="button" className="entry" onClick={() => openTable(String(r.name))}>{r.name}</button></td>
+            <td className="nowrap">
+              {['Browse', 'Structure', 'Search', 'Insert'].map((to) => <button type="button" className="link" key={to} onClick={() => openTable(String(r.name), to)}>{to}</button>)}
+              <button type="button" className="link bad" onClick={() => drop.empty(String(r.name))}>Empty</button>
+              <button type="button" className="link bad" onClick={() => drop.drop(String(r.name))}>Drop</button>
+            </td>
+            <td className="right" title="An estimate from MariaDB">~{r.total ?? 0}</td>
+            <td>{r.engine ?? 'view'}</td>
+            <td className="dim">{r.collation ?? ''}</td>
+            <td className="right">{size(Number(r.bytes ?? 0))}</td>
+          </tr>
+        ))}
+      </tbody></table>
+    </div>
+  );
+}
+
+function useTableActions(db, after) {
+  const { call, ask, toast } = useApp();
+  const act = async (table, verb, sql, warning) => {
+    if (!(await ask(warning, { confirm: verb }))) return;
+    if (await call('db_query', { db, sql })) { toast(`${table}: done`); after(); }
+  };
+  return {
+    empty: (table) => act(table, 'Empty', `TRUNCATE TABLE ${name(table)}`, `Delete every row in ${table}? This cannot be undone. Back up the database first if you might want them back.`),
+    drop: (table) => act(table, 'Drop', `DROP TABLE ${name(table)}`, `Delete the table ${table} and everything in it? This cannot be undone.`),
+  };
+}
+
+function Browse({ db, table }) {
+  const { call, ask } = useApp();
+  const [page, setPage] = useState(0);
+  const rows = useLoad(() => invoke('db_rows', { db, table, page }), [db, table, page]);
   const data = rows.data;
+  if (rows.error) return <Failed error={rows.error} />;
+  if (!data) return <SkeletonCard rows={8} />;
+
   const keyOf = (row) => data.keys.map((k) => [k, String(row[data.grid.columns.indexOf(k)])]);
   const edit = async (row, i) => {
     const column = data.grid.columns[i];
@@ -136,52 +232,214 @@ function Browser({ databases, preferred, reload }) {
     if (!(await ask(`Delete the row where ${label} from ${table}? This cannot be undone.`, { confirm: 'Delete' }))) return;
     if (await call('db_delete', { db, table, key: keyOf(row) })) rows.reload();
   };
+  const from = data.total ? page * data.page + 1 : 0;
 
   return (
     <>
       <div className="row">
-        <Select label="Database" value={db} onChange={setChosen} options={names.map((n) => ({ value: n, label: n }))} />
+        <span>Rows {from}–{Math.min(data.total, (page + 1) * data.page)} of {data.total}</span>
+        <span className="dim">{data.keys.length ? 'Double-click a cell to edit it' : 'No primary key, so rows are read only'}</span>
         <span className="grow" />
-        <Button icon={Plus} onClick={async () => {
-          const name = await ask('Name of the new database', { input: '', confirm: 'Create' });
-          if (name && (await call('db_create', { name }))) { setChosen(name.trim()); reload(); }
-        }}>New</Button>
-        <Button icon={Upload} disabled={!db} onClick={importFile}>Import .sql</Button>
-        <Button variant="solid" icon={Download} disabled={!db} onClick={async () => { const f = await call('db_backup', { db }); if (f) toast(`Saved ${f}`); }}>Back up</Button>
-        <input ref={file} type="file" accept=".sql" hidden onChange={upload} />
+        <Button variant="ghost" icon={RefreshCw} aria-label="Reload" onClick={rows.reload} />
+        <Button variant="ghost" icon={ChevronLeft} aria-label="Previous page" disabled={page === 0} onClick={() => setPage(page - 1)} />
+        <span className="dim">{page + 1}/{Math.max(1, Math.ceil(data.total / data.page))}</span>
+        <Button variant="ghost" icon={ChevronRight} aria-label="Next page" disabled={(page + 1) * data.page >= data.total} onClick={() => setPage(page + 1)} />
       </div>
-      <div className="browser">
-        <Card title="Tables" className="tables">
-          {tables.loading && <SkeletonRows rows={5} />}
-          {(tables.data ?? []).map((t) => (
-            <button type="button" key={t} title={t} aria-current={t === table} onClick={() => { setTable(t); setPage(0); }}>{t}</button>
-          ))}
-          {tables.data && !tables.data.length && <p className="dim">No tables</p>}
-        </Card>
-        <div className="stack">
-          <Card title="Query">
-            <textarea value={sql} spellCheck="false" placeholder="SELECT * FROM users LIMIT 50;   (Ctrl+Enter runs it)"
-              onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => e.ctrlKey && e.key === 'Enter' && run()} />
-            <div className="row"><Button variant="solid" icon={Play} disabled={!db} onClick={run}>Run query</Button></div>
-          </Card>
-          {results?.map((g, i) => <Card key={i} title="Result">{g.columns.length ? <Grid grid={g} /> : <p>Done. {g.affected} row(s) affected.</p>}{g.truncated && <p className="dim">Showing the first 1000 rows.</p>}</Card>)}
-          {table && rows.loading && <SkeletonCard rows={6} />}
-          {table && data && (
-            <Card
-              title={`${table} · ${data.total} ${data.total === 1 ? 'row' : 'rows'}`}
-              note={data.keys.length ? 'Double-click a cell to edit' : 'No primary key: read only'}
-              action={<div className="row">
-                <Button variant="ghost" icon={ChevronLeft} aria-label="Previous page" disabled={page === 0} onClick={() => setPage(page - 1)} />
-                <span className="dim">{page + 1}/{Math.max(1, Math.ceil(data.total / data.page))}</span>
-                <Button variant="ghost" icon={ChevronRight} aria-label="Next page" disabled={(page + 1) * data.page >= data.total} onClick={() => setPage(page + 1)} />
-              </div>}
-            >
-              <Grid grid={data.grid} onEdit={data.keys.length ? edit : null} onDelete={data.keys.length ? erase : null} />
-            </Card>
-          )}
-        </div>
-      </div>
+      <div className="panel"><Grid grid={data.grid} onEdit={data.keys.length ? edit : null} onDelete={data.keys.length ? erase : null} /></div>
     </>
+  );
+}
+
+function useColumns(db, table) {
+  return useLoad(() => invoke('db_query', { db, sql: `SHOW FULL COLUMNS FROM ${name(table)}; SHOW INDEX FROM ${name(table)}` }), [db, table]);
+}
+
+function Columns({ db, table }) {
+  const info = useColumns(db, table);
+  if (info.error) return <Failed error={info.error} />;
+  if (!info.data) return <SkeletonCard rows={6} />;
+  const columns = records(info.data[0]);
+  const indexes = records(info.data[1]);
+  return (
+    <>
+      <div className="panel scroll">
+        <table><thead><tr><th>#</th><th>Name</th><th>Type</th><th>Collation</th><th>Null</th><th>Default</th><th>Extra</th></tr></thead><tbody>
+          {columns.map((c, i) => (
+            <tr key={c.Field}>
+              <td className="dim">{i + 1}</td>
+              <td><b>{c.Field}</b>{c.Key === 'PRI' && <Chip>primary</Chip>}</td>
+              <td>{c.Type}</td>
+              <td className="dim">{c.Collation ?? ''}</td>
+              <td>{c.Null}</td>
+              <td className={c.Default === null ? 'null' : ''}>{c.Default === null ? (c.Null === 'YES' ? 'NULL' : 'none') : String(c.Default)}</td>
+              <td className="dim">{c.Extra}</td>
+            </tr>
+          ))}
+        </tbody></table>
+      </div>
+      <h3>Indexes</h3>
+      {indexes.length ? (
+        <div className="panel scroll">
+          <table><thead><tr><th>Name</th><th>Column</th><th>Unique</th><th>Type</th></tr></thead><tbody>
+            {indexes.map((x) => <tr key={`${x.Key_name}/${x.Column_name}`}><td>{x.Key_name}</td><td>{x.Column_name}</td><td>{Number(x.Non_unique) ? 'No' : 'Yes'}</td><td>{x.Index_type}</td></tr>)}
+          </tbody></table>
+        </div>
+      ) : <p className="dim">This table has no indexes.</p>}
+    </>
+  );
+}
+
+function Results({ results }) {
+  return results?.map((g, i) => (
+    <div className="stack" key={i}>
+      {g.columns.length ? <><span className="dim">{g.rows.length} row(s){g.truncated && ', the first 1000 shown'}</span><div className="panel"><Grid grid={g} /></div></>
+        : <p>Done. {g.affected} row(s) affected.</p>}
+    </div>
+  )) ?? null;
+}
+
+function Sql({ db, table, reload }) {
+  const { call, ask } = useApp();
+  const [sql, setSql] = useState(table ? `SELECT * FROM ${name(table)} LIMIT 50;` : '');
+  const [results, setResults] = useState(null);
+  const run = async () => {
+    const text = sql.trim();
+    if (!text) return;
+    const risky = /\b(drop|truncate)\b/i.test(text) || /\b(delete|update)\b(?![\s\S]*\bwhere\b)/i.test(text);
+    if (risky && !(await ask(`This can destroy data in "${db}" and cannot be undone:\n\n${text.slice(0, 400)}`, { confirm: 'Run it' }))) return;
+    const grids = await call('db_query', { db, sql: text });
+    if (grids) { setResults(grids); reload(); }
+  };
+  return (
+    <>
+      <textarea className="query" value={sql} spellCheck="false" aria-label={`SQL query on ${db}`} placeholder="SELECT * FROM users LIMIT 50;"
+        onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => e.ctrlKey && e.key === 'Enter' && run()} />
+      <div className="row"><span className="dim">Runs on {db}. Ctrl+Enter runs it.</span><span className="grow" /><Button variant="solid" icon={Play} busyLabel="Running" onClick={run}>Go</Button></div>
+      <Results results={results} />
+    </>
+  );
+}
+
+const OPERATORS = [['LIKE %…%', 'contains'], ['=', 'is'], ['!=', 'is not'], ['>', 'greater than'], ['<', 'less than'], ['IS NULL', 'is NULL']];
+
+function Find({ db, table }) {
+  const { call } = useApp();
+  const info = useColumns(db, table);
+  const [terms, setTerms] = useState({});
+  const [results, setResults] = useState(null);
+  if (info.error) return <Failed error={info.error} />;
+  if (!info.data) return <SkeletonCard rows={6} />;
+  const columns = records(info.data[0]);
+
+  const run = async (e) => {
+    e.preventDefault();
+    const clauses = columns.flatMap((c) => {
+      const { op = 'LIKE %…%', value = '' } = terms[c.Field] ?? {};
+      if (op === 'IS NULL') return [`${name(String(c.Field))} IS NULL`];
+      if (value === '') return [];
+      return [op === 'LIKE %…%' ? `${name(String(c.Field))} LIKE ${literal(`%${value.replace(/[\\%_]/g, '\\$&')}%`)}` : `${name(String(c.Field))} ${op} ${literal(value)}`];
+    });
+    const sql = `SELECT * FROM ${name(table)}${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} LIMIT 200`;
+    const grids = await call('db_query', { db, sql });
+    if (grids) setResults(grids);
+  };
+  const set = (column, change) => setTerms((t) => ({ ...t, [column]: { ...t[column], ...change } }));
+
+  return (
+    <>
+      <form className="panel" onSubmit={run}>
+        <table><thead><tr><th>Column</th><th>Type</th><th>Match</th><th>Value</th></tr></thead><tbody>
+          {columns.map((c) => (
+            <tr key={c.Field}>
+              <td><b>{c.Field}</b></td><td className="dim">{c.Type}</td>
+              <td><Select label={`How to match ${c.Field}`} value={terms[c.Field]?.op ?? 'LIKE %…%'} onChange={(op) => set(c.Field, { op })} options={OPERATORS.map(([value, label]) => ({ value, label }))} /></td>
+              <td><input aria-label={`Value of ${c.Field}`} value={terms[c.Field]?.value ?? ''} disabled={terms[c.Field]?.op === 'IS NULL'} onChange={(e) => set(c.Field, { value: e.target.value })} /></td>
+            </tr>
+          ))}
+        </tbody></table>
+        <div className="row end pad"><button type="submit" className="btn solid">Search</button></div>
+      </form>
+      <Results results={results} />
+    </>
+  );
+}
+
+function Insert({ db, table, openTable }) {
+  const { call, toast } = useApp();
+  const info = useColumns(db, table);
+  const [values, setValues] = useState({});
+  if (info.error) return <Failed error={info.error} />;
+  if (!info.data) return <SkeletonCard rows={6} />;
+  const columns = records(info.data[0]).filter((c) => !/VIRTUAL GENERATED|STORED GENERATED/i.test(String(c.Extra)));
+  const set = (column, change) => setValues((v) => ({ ...v, [column]: { ...v[column], ...change } }));
+
+  const save = async (e) => {
+    e.preventDefault();
+    const filled = columns.filter((c) => values[c.Field]?.empty || (values[c.Field]?.text ?? '') !== '');
+    const sql = `INSERT INTO ${name(table)} (${filled.map((c) => name(String(c.Field))).join(', ')}) VALUES (${filled.map((c) => (values[c.Field].empty ? 'NULL' : literal(values[c.Field].text))).join(', ')})`;
+    if (await call('db_query', { db, sql })) { toast('Row inserted'); openTable(table); }
+  };
+
+  return (
+    <form className="panel" onSubmit={save}>
+      <table><thead><tr><th>Column</th><th>Type</th><th>NULL</th><th>Value</th></tr></thead><tbody>
+        {columns.map((c) => (
+          <tr key={c.Field}>
+            <td><b>{c.Field}</b></td><td className="dim">{c.Type}</td>
+            <td>{c.Null === 'YES' && <input type="checkbox" aria-label={`${c.Field} is NULL`} checked={!!values[c.Field]?.empty} onChange={(e) => set(c.Field, { empty: e.target.checked })} />}</td>
+            <td><input className="fill" aria-label={`Value of ${c.Field}`} disabled={values[c.Field]?.empty} placeholder={c.Extra === 'auto_increment' ? 'Automatic' : c.Default === null ? '' : `Default: ${c.Default}`}
+              value={values[c.Field]?.text ?? ''} onChange={(e) => set(c.Field, { text: e.target.value })} /></td>
+          </tr>
+        ))}
+      </tbody></table>
+      <div className="row pad"><span className="dim">Empty boxes take the column’s default.</span><span className="grow" /><button type="submit" className="btn solid">Insert row</button></div>
+    </form>
+  );
+}
+
+function Operations({ db, table, openTable, reload }) {
+  const { toast } = useApp();
+  const actions = useTableActions(db, () => { toast('Table changed'); reload(); openTable('', 'Structure'); });
+  return (
+    <div className="stack">
+      <Card title="Empty the table"><p className="dim">Removes every row and keeps the columns.</p><div><Button variant="danger" icon={Eraser} onClick={() => actions.empty(table)}>Empty {table}</Button></div></Card>
+      <Card title="Drop the table"><p className="dim">Removes the table and everything in it.</p><div><Button variant="danger" icon={Trash2} onClick={() => actions.drop(table)}>Drop {table}</Button></div></Card>
+    </div>
+  );
+}
+
+function Export({ db }) {
+  const { call, toast } = useApp();
+  return (
+    <Card title={`Export ${db}`}>
+      <p className="dim">Saves the whole database as a .sql file in Dock5’s backup folder.</p>
+      <div><Button variant="solid" icon={Download} busyLabel="Exporting" onClick={async () => { const file = await call('db_backup', { db }); if (file) toast(`Saved ${file}`); }}>Export database</Button></div>
+    </Card>
+  );
+}
+
+function Import({ db, reload }) {
+  const { call, ask, toast, pick } = useApp();
+  const file = useRef(null);
+  const confirm = (what) => ask(`Run ${what} against "${db}"? It can overwrite existing tables.`, { confirm: 'Import' });
+  const done = () => { toast('Import finished'); reload(); };
+  const choose = async () => {
+    if (web) return file.current.click();
+    const path = await pick({ filters: [{ name: 'SQL', extensions: ['sql'] }] });
+    if (path && (await confirm(path)) && (await call('db_import', { db, file: path }))) done();
+    return undefined;
+  };
+  const upload = async (e) => {
+    const chosen = e.target.files[0];
+    e.target.value = '';
+    if (chosen && (await confirm(chosen.name)) && (await call('db_import_text', { db, sql: await chosen.text() }))) done();
+  };
+  return (
+    <Card title={`Import into ${db}`}>
+      <p className="dim">Runs a .sql file, such as the one that comes with a resource.</p>
+      <div><Button variant="solid" icon={Upload} busyLabel="Importing" onClick={choose}>Choose .sql file</Button></div>
+      <input ref={file} type="file" accept=".sql" hidden onChange={upload} />
+    </Card>
   );
 }
 

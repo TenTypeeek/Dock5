@@ -1,20 +1,46 @@
 // Small shared pieces in the dashboard's style.
 import { useEffect, useRef, useState } from 'react';
-import { Info } from 'lucide-react';
+import { Check, Info, Loader2, X } from 'lucide-react';
+import { outcomes } from './context.js';
 
-/** A button that stays disabled while its action runs. */
-export function Button({ variant = 'outline', icon: Icon, children, onClick, disabled, ...props }) {
-  const [busy, setBusy] = useState(false);
+/**
+ * A button that shows how its action is going: working, then done or try again.
+ * The labels are stacked in one cell, so it never changes size.
+ */
+export function Button({ variant = 'outline', icon: Icon, children, onClick, disabled, busyLabel, doneLabel = 'Done', failLabel = 'Try again', ...props }) {
+  const [state, setState] = useState('idle');
   const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const timer = useRef(0);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(timer.current); }; }, []);
   const click = onClick && (async (e) => {
-    setBusy(true);
-    try { await onClick(e); } finally { if (alive.current) setBusy(false); }
+    clearTimeout(timer.current);
+    const before = { ...outcomes };
+    setState('busy');
+    let next = 'idle';
+    try {
+      await onClick(e);
+      // A cancelled question or a change of view runs no action, so nothing is claimed.
+      next = outcomes.failed > before.failed ? 'failed' : outcomes.ok > before.ok ? 'done' : 'idle';
+    } catch (error) {
+      next = 'failed';
+      throw error;
+    } finally {
+      if (alive.current) {
+        setState(next);
+        if (next !== 'idle') timer.current = setTimeout(() => setState('idle'), 1800);
+      }
+    }
   });
+  const text = (label) => (children ? label : null);
+  const faces = {
+    idle: <>{Icon && <Icon size={16} strokeWidth={1.8} />}{children}</>,
+    busy: <><Loader2 size={16} className="spin" />{text(busyLabel ?? children)}</>,
+    done: <><Check size={16} />{text(doneLabel)}</>,
+    failed: <><X size={16} />{text(failLabel)}</>,
+  };
   return (
-    <button type="button" className={`btn ${variant}`} disabled={disabled || busy} onClick={click} {...props}>
-      {Icon && <Icon size={17} strokeWidth={1.8} className={busy ? 'spin' : ''} />}
-      {children}
+    <button type="button" className={`btn ${variant} ${state}`} disabled={disabled || state === 'busy'} aria-busy={state === 'busy' || undefined} onClick={click} {...props}>
+      {Object.entries(faces).map(([name, face]) => <span key={name} className="face" data-on={name === state || undefined} aria-hidden={name !== state || undefined}>{face}</span>)}
     </button>
   );
 }
