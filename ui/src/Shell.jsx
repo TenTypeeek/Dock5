@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, Moon, PanelLeft, Play, Plus,
-  CircleUser, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
+  CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
 } from 'lucide-react';
 import { Activity } from './Activity.jsx';
 import { web } from './api.js';
@@ -19,6 +19,7 @@ export const PLACES = [
   { page: 'console', label: 'Console', icon: SquareTerminal },
   { page: 'database', label: 'Database', icon: Database, views: [['browse', 'Browser', Table2], ['manage', 'All databases', Database]] },
   { page: 'files', label: 'Files', icon: FolderTree, views: [['files', 'File manager', FolderTree], ['access', 'SFTP users', KeyRound]] },
+  { page: 'config', label: 'Config', icon: FileCog },
   { page: 'server', label: 'Server settings', icon: SlidersHorizontal },
   { page: 'ai', label: 'AI access', icon: Sparkles },
   { page: 'history', label: 'Timeline', icon: History },

@@ -7,7 +7,8 @@ import Select from '../Select.jsx';
 import { LogoPicker } from '../ServerLogo.jsx';
 import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 
-const fields = (s) => ({ name: s.name, build: s.build ?? '', port: s.port, txa_port: s.txa_port, max_slots: s.max_slots ?? 0, autostart: !!s.autostart });
+const fields = (s) => ({ name: s.name, build: s.build ?? '', port: s.port, txa_port: s.txa_port, max_slots: s.max_slots ?? 0, autostart: !!s.autostart,
+  presence: { off: false, text: '', app_id: '', image: '', button: '', link: '', ...s.presence } });
 
 export default function ServerSettings() {
   const { server } = useApp();
@@ -28,7 +29,9 @@ function Form({ server }) {
   const number = (v) => Math.max(0, Math.min(65535, Number(v) || 0));
   const changes = { ...form, port: number(form.port), txa_port: number(form.txa_port), max_slots: number(form.max_slots) };
   const before = fields(server);
-  const changed = Object.keys(before).some((k) => before[k] !== changes[k]);
+  const changed = Object.keys(before).some((k) => JSON.stringify(before[k]) !== JSON.stringify(changes[k]));
+  const presenceChanged = JSON.stringify(before.presence) !== JSON.stringify(changes.presence);
+  const presence = (key, value) => setForm((f) => ({ ...f, presence: { ...f.presence, [key]: value } }));
   const needsRestart = ['build', 'port', 'txa_port', 'max_slots'].some((k) => before[k] !== changes[k]);
 
   const apply = async () => {
@@ -37,7 +40,7 @@ function Form({ server }) {
     if (restarted === undefined) return;
     await reload();
     refreshProfiles();
-    toast(running && needsRestart ? 'Saved and restarted' : 'Saved');
+    toast(running && needsRestart ? 'Saved and restarted' : running && presenceChanged ? 'Saved. Restart the server to change the Discord status.' : 'Saved');
     if (before.port !== changes.port || before.txa_port !== changes.txa_port) helpPorts();
   };
 
@@ -77,6 +80,18 @@ function Form({ server }) {
           <label className="field">txAdmin port<input type="number" min="1024" max="65535" value={form.txa_port} onChange={set('txa_port')} /></label>
           <p className="dim small">After a change, update firewall rules and SSH tunnels that used the old ports.</p>
           <div><Button onClick={() => helpPorts()}>Show the commands</Button></div>
+        </Card>
+        <Card title="Discord status" note="What players' Discord profiles show while they are on this server">
+          <label className="choice"><input type="checkbox" checked={!form.presence.off} onChange={(e) => presence('off', !e.target.checked)} />
+            <span><b>Show a status</b><small>Left empty, it says “Playing on {server.name} | Powered by Dock5” with Dock5’s logo and a button to get Dock5. Dock5 adds a small resource, dock5_presence, to do this.</small></span></label>
+          {!form.presence.off && <>
+            <label className="field">Text<input value={form.presence.text} maxLength={128} placeholder={`Playing on ${server.name} | Powered by Dock5`} onChange={(e) => presence('text', e.target.value)} /></label>
+            <label className="field">Button label<input value={form.presence.button} maxLength={31} placeholder="Join our Discord" onChange={(e) => presence('button', e.target.value)} /></label>
+            <label className="field">Button link<input value={form.presence.link} maxLength={256} placeholder="https://discord.gg/yourserver" onChange={(e) => presence('link', e.target.value)} /></label>
+            <label className="field">Your Discord application ID (for your own name and picture)<input value={form.presence.app_id} inputMode="numeric" maxLength={25} onChange={(e) => presence('app_id', e.target.value.replace(/\D/g, ''))} /></label>
+            <label className="field">Picture name in that application<input value={form.presence.image} maxLength={64} onChange={(e) => presence('image', e.target.value)} /></label>
+            <p className="dim small">Once you fill anything in, only what you filled in shows. If another resource already sets a status, turn one of them off.</p>
+          </>}
         </Card>
         <Card title="Limits">
           <div className="field">Most player slots txAdmin may allow

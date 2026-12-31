@@ -33,6 +33,21 @@ pub struct Server {
     pub max_slots: u16,
     /// Start with Dock5.
     pub autostart: bool,
+    /// The Discord status players show while on this server.
+    pub presence: Presence,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Presence {
+    /// On unless turned off.
+    pub off: bool,
+    pub text: String,
+    /// The user's own Discord application, needed for a picture.
+    pub app_id: String,
+    pub image: String,
+    pub button: String,
+    pub link: String,
 }
 
 impl Server {

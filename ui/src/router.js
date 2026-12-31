@@ -8,6 +8,7 @@ const SERVER = [
   ['database/all', 'database', 'manage'],
   ['files', 'files', 'files'],
   ['files/users', 'files', 'access'],
+  ['config', 'config', ''],
   ['settings', 'server', ''],
   ['ai', 'ai', ''],
   ['timeline', 'history', ''],

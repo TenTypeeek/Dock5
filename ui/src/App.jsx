@@ -9,6 +9,7 @@ import SignIn from './SignIn.jsx';
 import { auth } from './auth.js';
 import { parse, pathFor } from './router.js';
 import Account from './pages/Account.jsx';
+import Config from './pages/Config.jsx';
 import { Header, Palette, Sidebar, firstView } from './Shell.jsx';
 import Tooltips from './Tooltip.jsx';
 import PortHelp from './PortHelp.jsx';
@@ -25,7 +26,7 @@ import Settings from './pages/Settings.jsx';
 import ServerSettings from './pages/ServerSettings.jsx';
 import Timeline from './Activity.jsx';
 
-const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account };
+const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config };
 const SAMPLES = 90;
 const REFRESH = 5000;
 

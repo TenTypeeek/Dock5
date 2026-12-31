@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { CircleHelp, Copy, FolderOpen, Shuffle, ShieldCheck } from 'lucide-react';
 import { invoke, listen } from '../api.js';
 import { outcomes, useApp, useLoad } from '../context.js';
-import { Bars, MiniBars } from '../charts.jsx';
+import { Bars } from '../charts.jsx';
 import { size } from '../format.js';
 import { Tween } from '../motion.js';
 import { LogoPicker } from '../ServerLogo.jsx';
@@ -82,9 +82,10 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="tile wide row-between">
-          <div><span className="label">Server CPU</span><strong>{value(mine ? <Tween value={mine.cpu} format={(v) => `${v.toFixed(1)}%`} /> : '–')}</strong></div>
-          <MiniBars data={history.cpu.slice(-12)} max={100} />
+        <section className="tile wide">
+          <span className="label">Server CPU right now</span>
+          <strong>{value(mine ? <Tween value={mine.core} format={(v) => `${v.toFixed(1)}%`} /> : '–')}</strong>
+          <span className="dim small">100% is one core fully busy{perf?.cores.length ? `, of ${perf.cores.length} cores` : ''}.</span>
         </section>
         <section className="tile center"><strong>{value(profile?.online ? <Tween value={profile.resources} /> : '–')}</strong><span className="label">Resources</span></section>
         <section className="tile center"><strong>{value(mine ? <Tween value={mine.memory} format={size} /> : '–')}</strong><span className="label">Server RAM</span></section>

@@ -521,3 +521,8 @@ details summary { cursor: pointer; font-size: 14px; color: var(--dim); margin-bo
 .details th button:hover { color: var(--text); }
 .details .icon-btn { width: 26px; height: 26px; }
 .details td.right { white-space: nowrap; }
+
+/* Config editor */
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.nowrap-row { flex-wrap: nowrap; }
+.card a { color: inherit; font-weight: 700; text-decoration: underline; }

@@ -27,6 +27,8 @@ pub struct Usage {
     name: String,
     /// Share of the whole machine, 0 to 100.
     cpu: f32,
+    /// The same use counted in cores, as a percentage: 100 is one core fully busy.
+    core: f32,
     memory: u64,
 }
 
@@ -164,7 +166,7 @@ pub fn snapshot(app: &App) -> Snapshot {
                 .iter()
                 .filter_map(|p| m.system.process(*p))
                 .fold((0.0, 0), |(c, mem), p| (c + p.cpu_usage(), mem + p.memory()));
-            Usage { name, cpu: (cpu / count).min(100.0), memory }
+            Usage { name, cpu: (cpu / count).min(100.0), core: cpu, memory }
         })
         .collect();
 

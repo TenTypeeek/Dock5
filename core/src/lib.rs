@@ -15,6 +15,7 @@ mod manage;
 mod mcp;
 mod perf;
 mod pickers;
+mod presence;
 mod ports;
 mod profile;
 mod services;

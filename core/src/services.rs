@@ -363,6 +363,8 @@ pub fn fx_start_for(app: &App, server: &Server) -> R<()> {
         }
     }
     start_database_at(app, s.db_port_for(server))?;
+    // A status that cannot be written is no reason to keep the server down.
+    let _ = crate::presence::apply(server, false);
     let mut cmd = hidden(&program);
     // Without arguments FXServer starts txAdmin, which then runs the game server.
     cmd.current_dir(&server.path).envs(txadmin_env(&s, server));

@@ -6,6 +6,8 @@ A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaD
 - **Get anywhere from anywhere**: a sidebar with a server switcher, Start and Stop in the header of every screen, and Ctrl+K to search screens across all servers.
 - **Pick instead of type**: SFTP folders are ticked in a tree, AI players chosen from those txAdmin has seen, database values suggested from the table, and the web panel browses the machine for paths.
 - **Port help**: after a port change, or from "Not loading?", it shows whether the server is listening and the firewall and SSH tunnel commands for the current ports.
+- **Config**: `server.cfg` as a form, with resources you can switch on, off and reorder, and every framework setting as a field. It groups the basic settings at the top, keeps all other lines in order, and saves the old file as `server.cfg.bak`.
+- **Discord status (on by default)**: Dock5 adds a `dock5_presence` resource to each server, so players' Discord profiles say the server is managed with Dock5 and link here. Change the words or turn it off per server under Server settings.
 - **Load meter**: one number from 0 to 100 for how close the machine is to full, from processor, memory and disk. It measures the machine, not the server's tick time.
 - **Timeline**: files, settings, databases and users changed through Dock5. Changes made elsewhere (WinSCP, SFTP users, txAdmin) are not listed.
 - **txAdmin stays in charge**: Dock5 creates folders and databases and starts, stops and watches servers. Setup, the console and server settings are txAdmin's.

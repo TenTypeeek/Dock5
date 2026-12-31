@@ -1,8 +1,8 @@
 //! One server's own settings. Changes that txAdmin only picks up at start
 //! restart the server, so they take effect at once.
 
-use crate::settings::Server;
-use crate::{builds, err, services, App, R};
+use crate::settings::{Presence, Server};
+use crate::{builds, err, presence, services, App, R};
 use serde::Deserialize;
 use std::fs;
 
@@ -15,6 +15,9 @@ pub struct Changes {
     txa_port: u16,
     max_slots: u16,
     autostart: bool,
+    /// Absent leaves it as it is.
+    #[serde(default)]
+    presence: Option<Presence>,
 }
 
 /// server.cfg with its listen addresses moved to `port`.
@@ -57,6 +60,9 @@ fn check(app: &App, path: &str, c: &Changes) -> R<()> {
 pub fn save(app: &App, path: &str, changes: Changes) -> R<bool> {
     let job = app.job.lock().unwrap();
     check(app, path, &changes)?;
+    if let Some(p) = &changes.presence {
+        presence::check(p)?;
+    }
     let s = app.store.get();
     let old: Server = s.servers.iter().find(|x| x.path == path).cloned().ok_or("That server is no longer listed.")?;
     // Download before stopping anything, so a failure leaves the server running.
@@ -76,8 +82,14 @@ pub fn save(app: &App, path: &str, changes: Changes) -> R<bool> {
         server.txa_port = changes.txa_port;
         server.max_slots = changes.max_slots;
         server.autostart = changes.autostart;
+        if let Some(p) = &changes.presence {
+            server.presence = p.clone();
+        }
     }
     app.store.set(next.clone())?;
+    if let Some(server) = next.servers.iter().find(|x| x.path == path).filter(|_| changes.presence.is_some()) {
+        presence::apply(server, server.presence != old.presence)?;
+    }
     let server = next.servers.iter().find(|x| x.path == path).cloned().ok_or("That server is no longer listed.")?;
     if old.port != server.port {
         if let Ok(root) = server.root() {
@@ -109,6 +121,7 @@ pub fn rotate_ports(app: &App) -> R<(u16, u16)> {
         txa_port,
         max_slots: server.max_slots,
         autostart: server.autostart,
+        presence: None,
     };
     save(app, &server.path, changes)?;
     Ok((port, txa_port))
