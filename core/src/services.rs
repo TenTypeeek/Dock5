@@ -332,11 +332,3 @@ pub fn fx_command(app: &App, command: &str) -> R<()> {
     }
     app.services.write(&server.key(), command.trim())
 }
-
-/// Opens the selected server's txAdmin page in the default browser (desktop app).
-pub fn open_txadmin(app: &App) -> R<()> {
-    let port = app.store.get().server()?.txa_port;
-    let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
-    Command::new(program).arg(format!("http://127.0.0.1:{port}")).spawn().map_err(err)?;
-    Ok(())
-}

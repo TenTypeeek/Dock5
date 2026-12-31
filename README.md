@@ -3,6 +3,7 @@
 A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaDB. It comes as a Windows desktop app and as a web panel for Ubuntu servers.
 
 - **Home**: start and stop MariaDB and FXServer, with a live server feed.
+- **Guided first run**: a welcome guide, and a registration popup that opens txAdmin with the PIN filled in.
 - **Database**: browse and edit tables, run queries, import `.sql` files, back up.
 - **Console**: live FXServer and MariaDB output, send server commands.
 - **Resources**: enable or disable, spot missing dependencies, import a resource's SQL, create from templates.

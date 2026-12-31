@@ -1,4 +1,5 @@
 import { invoke, listen, openDialog, web } from './bridge.js';
+import { createGuides } from './welcome.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -15,8 +16,17 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
+const icon = (name) => h('i', { className: `fa-solid fa-${name}`, 'aria-hidden': 'true' });
+
+/** Page title with a short explanation and any actions on the right. */
+const pageHead = (title, note, ...actions) => h('div', { className: 'page-head' },
+  h('div', { className: 'grow' }, h('h1', {}, title), h('p', { className: 'dim' }, note)), actions);
+
+const empty = (name, text, ...actions) => h('div', { className: 'empty' }, icon(name), h('p', { className: 'dim' }, text), actions);
+
 function toast(message, error = false) {
-  const el = h('div', { className: error ? 'toast error' : 'toast', onclick: () => el.remove() }, String(message));
+  const el = h('div', { className: error ? 'toast error' : 'toast', onclick: () => el.remove() },
+    icon(error ? 'circle-exclamation' : 'circle-check'), h('span', {}, String(message)));
   $('toasts').append(el);
   setTimeout(() => el.remove(), error ? 12000 : 4000);
 }
@@ -96,18 +106,49 @@ async function saveSettings(changes) {
 async function refreshStatus() {
   status = await invoke('status');
   onStatus?.();
+  await offerRegistration();
+}
+
+// Servers whose registration popup was already offered in this session.
+const offered = new Set();
+let registration = null;
+
+/** Pops the registration card up the first time an unregistered server is running. */
+async function offerRegistration() {
+  const server = settings.servers[settings.active];
+  if (!server?.txadmin || !status.fxserver.running) return;
+  registration = await invoke('txadmin_setup');
+  onStatus?.();
+  if (registration?.pin && !offered.has(server.path) && !guides.open && !$('dialog').open) {
+    offered.add(server.path);
+    guides.register();
+  }
+}
+
+/** Creates a server and selects it. Used by the New server page and the welcome guide. */
+async function createServer(name) {
+  const ok = await call('create_server', { name });
+  await loadSettings();
+  if (!ok) return false;
+  const server = settings.servers[settings.active];
+  offered.add(server.path);
+  database.db = server.db;
+  await refreshStatus();
+  show('dock');
+  return true;
 }
 
 /* ---------- Dock ---------- */
 
 async function dockView() {
   const server = settings.servers[settings.active];
-  const service = (key, title, detail, start, stop) => {
+  const service = (key, symbol, title, detail, start, stop) => {
     const state = h('span', { className: 'state' });
     const startButton = action('Start', async () => { await call(start); await refreshStatus(); }, { className: 'pill' });
     const stopButton = action('Stop', async () => { await call(stop); await refreshStatus(); }, { className: 'pill' });
     const el = h('section', { className: 'card service' },
-      h('h3', {}, title), h('div', { className: 'dim mono' }, detail),
+      h('div', { className: 'service-head' }, h('div', { className: 'badge small' }, icon(symbol)),
+        h('div', {}, h('h3', {}, title), h('div', { className: 'dim mono' }, detail))),
       h('div', { className: 'row' }, state, h('span', { className: 'grow' }), startButton, stopButton));
     const update = () => {
       const s = status[key];
@@ -118,8 +159,8 @@ async function dockView() {
     };
     return { el, update };
   };
-  const db = service('database', 'MariaDB', `127.0.0.1:${settings.db_port}`, 'db_start', 'db_stop');
-  const fx = service('fxserver', server?.txadmin ? 'txAdmin and FXServer' : 'FXServer',
+  const db = service('database', 'database', 'MariaDB', `127.0.0.1:${settings.db_port}`, 'db_start', 'db_stop');
+  const fx = service('fxserver', 'server', server?.txadmin ? 'txAdmin and FXServer' : 'FXServer',
     server?.txadmin ? `Game port ${server.port}, txAdmin port ${server.txa_port}` : 'Game server', 'fx_start', 'fx_stop');
   const dots = settings.servers.map(() => h('span', { className: 'state' }));
   const list = settings.servers.length > 1 && h('section', { className: 'card servers' },
@@ -130,10 +171,17 @@ async function dockView() {
       onclick: async () => { await selectServer(i); },
     }, h('span', { className: 'grow' }, x.name), h('span', { className: 'dim' }, x.txadmin ? `port ${x.port}` : ''), dots[i])));
 
-  const tile = (title, note, view, className = '') => h('button', { type: 'button', className: `tile ${className}`, onclick: () => show(view) },
-    h('span', { className: 'row' }, h('h3', { className: 'grow' }, title), h('span', {}, '↗')),
+  const tile = (symbol, title, note, view, className = '') => h('button', { type: 'button', className: `tile ${className}`, onclick: () => show(view) },
+    h('span', { className: 'row' }, h('span', { className: 'tile-icon grow' }, icon(symbol)), icon('arrow-right')),
+    h('h3', {}, title),
     h('span', { className: 'dim' }, note));
 
+  // Becomes "Register server" until the txAdmin account exists.
+  const txButton = action('Open txAdmin', async () => {
+    registration = await invoke('txadmin_setup');
+    if (registration && !registration.registered) guides.register();
+    else guides.openTxAdmin(registration ?? { port: server.txa_port, registered: true });
+  }, { className: 'primary' });
   const feed = h('div', { className: 'feed mono' });
   const add = (line) => {
     feed.append(h('div', {}, line));
@@ -150,6 +198,8 @@ async function dockView() {
   onStatus = () => {
     db.update();
     fx.update();
+    const unregistered = status.fxserver.running && registration && !registration.registered;
+    txButton.replaceChildren(icon(unregistered ? 'user-shield' : 'arrow-up-right-from-square'), unregistered ? ' Register server' : ' Open txAdmin');
     dots.forEach((dot, i) => {
       const up = !!status.servers?.[i];
       dot.textContent = up ? '● Running' : 'Stopped';
@@ -164,14 +214,14 @@ async function dockView() {
         h('div', { className: 'grow' },
           h('h1', {}, server ? server.name : 'Welcome to Dock5'),
           h('p', { className: 'dim' }, server ? server.path : 'Create a server, or add an existing folder in Settings.')),
-        server?.txadmin && action('Open txAdmin', openTxAdmin, { className: 'primary' })),
+        server?.txadmin && txButton),
       h('div', { className: 'cards' }, db.el, fx.el),
       list,
       h('div', { className: 'cards three' },
-        tile('Database', 'Tables, queries and backups', 'database', 'accent'),
-        tile('Resources', 'Enable, check and create', 'resources'),
-        tile('Create a server', 'Set up with txAdmin', 'create'))),
-    h('aside', { className: 'card' }, h('h3', {}, 'Server feed'), feed))];
+        tile('database', 'Database', 'Tables, queries and backups', 'database', 'accent'),
+        tile('cubes', 'Resources', 'Enable, check and create', 'resources'),
+        tile('plus', 'Create a server', 'Set up with txAdmin', 'create'))),
+    h('aside', { className: 'card' }, h('h3', {}, icon('wave-square'), ' Server feed'), feed))];
 }
 
 /* ---------- Database ---------- */
@@ -200,9 +250,9 @@ async function databaseView() {
   const databases = await call('db_list');
   if (!databases) {
     return [
-      h('h1', {}, 'Database'),
-      h('p', { className: 'dim' }, 'The database is not reachable.'),
-      h('div', {}, action('Start MariaDB', async () => { if (await call('db_start')) render(); }, { className: 'primary' })),
+      pageHead('Database', 'Browse and edit your server data.'),
+      empty('database', 'The database is not reachable.',
+        action('Start MariaDB', async () => { if (await call('db_start')) render(); }, { className: 'primary' })),
     ];
   }
   if (!databases.includes(database.db)) Object.assign(database, { db: databases[0] ?? '', table: '', page: 0 });
@@ -259,7 +309,7 @@ async function databaseView() {
   await showTable();
   return [
     h('div', { className: 'row' },
-      h('h1', { className: 'grow' }, 'Database'),
+      h('div', { className: 'grow' }, h('h1', {}, 'Database'), h('p', { className: 'dim' }, 'Browse and edit your server data.')),
       h('select', { onchange: (e) => { Object.assign(database, { db: e.target.value, table: '', page: 0 }); render(); } },
         databases.map((d) => h('option', { value: d, selected: d === db }, d))),
       action('New', async () => {
@@ -348,7 +398,7 @@ async function consoleView() {
   queueMicrotask(() => { log.scrollTop = log.scrollHeight; });
   return [
     h('div', { className: 'row' },
-      h('h1', { className: 'grow' }, 'Console'),
+      h('div', { className: 'grow' }, h('h1', {}, 'Console'), h('p', { className: 'dim' }, settings.servers[settings.active]?.name ?? 'No server selected')),
       tab('fxserver', 'FXServer'), tab('database', 'MariaDB'),
       action('Restart server', async () => { await call('fx_stop'); await call('fx_start'); await refreshStatus(); })),
     log,
@@ -364,7 +414,7 @@ let resourceFilter = '';
 
 async function resourcesView() {
   const list = await call('res_list');
-  if (!list) return [h('h1', {}, 'Resources'), h('p', { className: 'dim' }, 'Select a server with resources. A new server needs its txAdmin setup finished first.')];
+  if (!list) return [pageHead('Resources', 'Manage what your server runs.'), empty('cubes', 'Select a server with resources. A new server needs its txAdmin setup finished first.')];
   const body = h('tbody');
   const databases = async () => (await call('db_list')) || [];
 
@@ -409,7 +459,7 @@ async function resourcesView() {
 
   return [
     h('div', { className: 'row' },
-      h('h1', { className: 'grow' }, 'Resources'),
+      h('div', { className: 'grow' }, h('h1', {}, 'Resources'), h('p', { className: 'dim' }, 'Manage what your server runs.')),
       template,
       action('Create resource', async () => {
         const name = await ask('Resource name', { input: '', confirm: 'Create' });
@@ -445,25 +495,26 @@ function path(label, object, key, options) {
 
 async function createView() {
   const folder = await invoke('servers_dir');
+  const step = (n, title, text) => h('li', {}, h('b', {}, n), h('div', {}, h('strong', {}, title), h('span', { className: 'dim' }, text)));
   return [
-    h('h1', {}, 'New server'),
-    h('p', { className: 'dim' }, 'Dock5 creates a folder and database, downloads FXServer if needed and starts txAdmin. In txAdmin you then enter your license key and pick a framework.'),
-    h('div', { className: 'form' },
-      text('Server name', draft, 'name', { placeholder: 'My Roleplay' }),
-      h('p', { className: 'dim mono' }, `Created inside ${folder}`),
-      h('div', {}, action('Create server', async () => {
-        creating = true;
-        const ok = await call('create_server', { name: draft.name });
-        creating = false;
-        await loadSettings();
-        if (ok) {
-          draft.name = '';
-          database.db = settings.servers[settings.active].db;
-          await refreshStatus();
-          toast('txAdmin is starting. Its setup PIN is in the server feed.');
-          show('dock');
-        }
-      }, { className: 'primary', disabled: creating }))),
+    pageHead('New server', 'Name it, and Dock5 prepares everything txAdmin needs.'),
+    h('div', { className: 'columns' },
+      h('section', { className: 'card form' },
+        text('Server name', draft, 'name', { placeholder: 'My Roleplay', maxLength: 48 }),
+        h('p', { className: 'dim small' }, icon('folder'), ` Created inside ${folder}`),
+        h('div', {}, action('Create server', async () => {
+          creating = true;
+          const ok = await createServer(draft.name);
+          creating = false;
+          if (ok) {
+            draft.name = '';
+            guides.register();
+          }
+        }, { className: 'primary', disabled: creating }))),
+      h('section', { className: 'card' }, h('h3', {}, 'What happens next'), h('ol', { className: 'timeline' },
+        step(1, 'Dock5 sets up', 'Folder, database, FXServer and txAdmin.'),
+        step(2, 'You register', 'One click, with the PIN filled in.'),
+        step(3, 'txAdmin finishes', 'Enter your license key and pick a framework.')))),
   ];
 }
 
@@ -476,37 +527,40 @@ function settingsView() {
     $('progress').hidden = true;
     if (ok) { await loadSettings(); toast('Downloaded'); render(); }
   });
+  const save = () => action('Save changes', async () => {
+    await saveSettings({ ...form, db_port: Number(form.db_port) || 3306 });
+    toast('Settings saved');
+  }, { className: 'primary' });
   const server = settings.servers[settings.active];
+  const card = (title, ...content) => h('section', { className: 'card form' }, h('h3', {}, title), content);
   return [
-    h('h1', {}, 'Settings'),
-    h('div', { className: 'form' },
-      h('h2', {}, 'MariaDB'),
-      path(linux ? 'Folder with the MariaDB tools' : 'Folder with mariadbd.exe', form, 'mariadb_bin', { directory: true }),
-      !linux && h('div', {}, download('Download MariaDB', 'install_mariadb')),
-      text('Port', form, 'db_port', { type: 'number', min: 1, max: 65535 }),
-      text('root password', form, 'db_password', { type: 'password' }),
-      h('h2', {}, 'FXServer'),
-      path(linux ? "FXServer's run.sh" : 'FXServer.exe', form, 'fxserver', { filters: [{ name: 'FXServer', extensions: ['exe'] }] }),
-      h('div', {}, download('Download or update to the recommended build', 'install_fxserver')),
-      h('div', {}, action('Save', async () => {
-        await saveSettings({ ...form, db_port: Number(form.db_port) || 3306 });
-        toast('Settings saved');
-      }, { className: 'primary' })),
-      h('h2', {}, 'Servers'),
-      h('div', { className: 'row' },
-        action('Add existing server folder', async () => {
-          const folder = await pick({ directory: true });
-          if (!folder) return;
-          const name = folder.split(/[\\/]/).filter(Boolean).pop();
-          await saveSettings({ servers: [...settings.servers, { name, path: folder }], active: settings.servers.length });
-          await refreshStatus();
-          render();
-        }),
-        server && action(`Remove "${server.name}" from list`, async () => {
-          if (!(await ask(`Remove "${server.name}" from Dock5? Its files stay on disk.`, { confirm: 'Remove' }))) return;
-          await saveSettings({ servers: settings.servers.filter((_, i) => i !== settings.active), active: 0 });
-          render();
-        }, { className: 'danger' }))),
+    pageHead('Settings', 'Where Dock5 finds its programs, and your list of servers.', save()),
+    h('div', { className: 'columns' },
+      card('MariaDB',
+        path(linux ? 'Folder with the MariaDB tools' : 'Folder with mariadbd.exe', form, 'mariadb_bin', { directory: true }),
+        !linux && h('div', {}, download('Download MariaDB', 'install_mariadb')),
+        text('Port', form, 'db_port', { type: 'number', min: 1, max: 65535 }),
+        // "new-password" stops browsers from filling a saved password in here.
+        text('root password (empty unless you set one)', form, 'db_password', { type: 'password', autocomplete: 'new-password' })),
+      h('div', { className: 'stack' },
+        card('FXServer',
+          path(linux ? "FXServer's run.sh" : 'FXServer.exe', form, 'fxserver', { filters: [{ name: 'FXServer', extensions: ['exe'] }] }),
+          h('div', {}, download('Download or update to the recommended build', 'install_fxserver'))),
+        card('Servers',
+          h('div', { className: 'row' },
+            action('Add existing server folder', async () => {
+              const folder = await pick({ directory: true });
+              if (!folder) return;
+              const name = folder.split(/[\\/]/).filter(Boolean).pop();
+              await saveSettings({ servers: [...settings.servers, { name, path: folder }], active: settings.servers.length });
+              await refreshStatus();
+              render();
+            }),
+            server && action(`Remove "${server.name}" from list`, async () => {
+              if (!(await ask(`Remove "${server.name}" from Dock5? Its files stay on disk.`, { confirm: 'Remove' }))) return;
+              await saveSettings({ servers: settings.servers.filter((_, i) => i !== settings.active), active: 0 });
+              render();
+            }, { className: 'danger' }))))),
   ];
 }
 
@@ -529,12 +583,22 @@ function show(name) {
     if (button.dataset.view === name) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
+  // Animate on navigation only, not on the refreshes a page does itself.
+  view.classList.remove('enter');
+  void view.offsetWidth;
+  view.classList.add('enter');
   render();
 }
 
 document.querySelector('header').addEventListener('click', (e) => {
-  if (e.target.dataset.view) show(e.target.dataset.view);
+  if (e.target.closest('button[data-view]')) show(e.target.closest('button[data-view]').dataset.view);
 });
+const guides = createGuides({
+  h, icon, action, call, invoke, web, createServer,
+  hasServers: () => settings.servers.length > 0,
+  done: () => show('dock'),
+});
+
 $('active').addEventListener('change', (e) => selectServer(Number(e.target.value) || 0));
 
 listen('log', (e) => onLog?.(e.payload));
@@ -547,4 +611,5 @@ linux = (await invoke('platform')) === 'linux';
 await loadSettings();
 await refreshStatus();
 show('dock');
+guides.start();
 setInterval(refreshStatus, 2000);

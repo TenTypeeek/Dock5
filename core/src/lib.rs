@@ -6,6 +6,7 @@ mod resources;
 mod services;
 mod settings;
 mod setup;
+mod txadmin;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -109,7 +110,8 @@ impl App {
             "install_mariadb" => out(setup::install_mariadb(self)?),
             "install_fxserver" => out(setup::install_fxserver(self)?),
             "create_server" => out(setup::create_server(self, arg(&a, "name")?)?),
-            "open_txadmin" => out(services::open_txadmin(self)?),
+            "open_txadmin" => out(txadmin::open(self)?),
+            "txadmin_setup" => out(txadmin::setup(self)?),
             "servers_dir" => out(&self.servers_dir),
             _ => Err(format!("Unknown command '{cmd}'.")),
         }
