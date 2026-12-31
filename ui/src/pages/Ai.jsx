@@ -3,6 +3,7 @@ import { Bot, Copy, Download } from 'lucide-react';
 import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import { Button, Card, Chip, Page } from '../ui.jsx';
+import { SkeletonCard } from '../loading.jsx';
 
 export default function Ai() {
   const { settings, server, call, toast, save } = useApp();
@@ -21,6 +22,10 @@ export default function Ai() {
   const Command = ({ children }) => (
     <div className="command"><code>{children}</code><Button variant="ghost" icon={Copy} title="Copy" onClick={() => copy(children)} /></div>
   );
+
+  if (info.loading || bridge.loading) {
+    return <Page title="AI"><div className="split-row even"><SkeletonCard /><SkeletonCard /></div></Page>;
+  }
 
   return (
     <Page title="AI" chip={<Chip><i className={`live ${info.data?.running ? 'on' : ''}`} />{info.data?.running ? 'AI access on' : 'AI access off'}</Chip>}>

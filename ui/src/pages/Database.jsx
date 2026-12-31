@@ -4,6 +4,7 @@ import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import { size } from '../format.js';
 import { Button, Card, Chip, Empty, Page, Segmented } from '../ui.jsx';
+import { SkeletonCard, SkeletonRows } from '../loading.jsx';
 
 export default function Database() {
   const { call, server, status } = useApp();
@@ -20,7 +21,7 @@ export default function Database() {
         <Empty icon={DatabaseZap} text="The database is not reachable.">
           <Button variant="solid" icon={Play} onClick={async () => { if (await call('db_start')) list.reload(); }}>Start MariaDB</Button>
         </Empty>
-      ) : !list.data ? <Card><p className="dim">Loading…</p></Card>
+      ) : !list.data ? <SkeletonCard rows={6} />
         : tab === 'browse' ? <Browser databases={list.data.filter((d) => d.port === status.database_port)} preferred={server?.db} reload={list.reload} />
           : <Manager databases={list.data} reload={list.reload} activePort={status.database_port} />}
     </Page>
@@ -150,6 +151,7 @@ function Browser({ databases, preferred, reload }) {
       </div>
       <div className="browser">
         <Card title="Tables" className="tables">
+          {tables.loading && <SkeletonRows rows={5} />}
           {(tables.data ?? []).map((t) => (
             <button type="button" key={t} title={t} aria-current={t === table} onClick={() => { setTable(t); setPage(0); }}>{t}</button>
           ))}
@@ -162,6 +164,7 @@ function Browser({ databases, preferred, reload }) {
             <div className="row"><Button variant="solid" icon={Play} disabled={!db} onClick={run}>Run query</Button></div>
           </Card>
           {results?.map((g, i) => <Card key={i} title="Result">{g.columns.length ? <Grid grid={g} /> : <p>Done. {g.affected} row(s) affected.</p>}{g.truncated && <p className="dim">Showing the first 1000 rows.</p>}</Card>)}
+          {table && rows.loading && <SkeletonCard rows={6} />}
           {table && data && (
             <Card
               title={`${table} · ${data.total} ${data.total === 1 ? 'row' : 'rows'}`}

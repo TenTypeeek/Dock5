@@ -5,6 +5,7 @@ import { Empty, Page, Segmented } from '../ui.jsx';
 import { FolderOpen } from 'lucide-react';
 import Access from './Access.jsx';
 import Manager from './Manager.jsx';
+import { SkeletonCard } from '../loading.jsx';
 
 export default function Files() {
   const { server } = useApp();
@@ -16,7 +17,8 @@ export default function Files() {
       {!server ? <Empty icon={FolderOpen} text="Create a server first." />
         : tab === 'access' ? <Access />
           : ready.error ? <Empty icon={FolderOpen} text={ready.error} />
-            : <Manager key={server.path} />}
+            : ready.loading ? <SkeletonCard rows={6} />
+              : <Manager key={server.path} />}
     </Page>
   );
 }

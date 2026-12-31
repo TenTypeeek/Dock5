@@ -4,6 +4,7 @@ import { invoke } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import { lastPart } from '../format.js';
 import { Button, Card, Chip, Page } from '../ui.jsx';
+import { SkeletonRows } from '../loading.jsx';
 
 export default function Settings() {
   const { settings, linux, call, ask, toast, reload, save, pick } = useApp();
@@ -62,6 +63,7 @@ export default function Settings() {
         </Card>
       </div>
       <Card title="Servers" action={<Button icon={FolderPlus} onClick={async () => { const f = await pick({ directory: true }); if (f) await addServer(f); }}>Add existing server folder</Button>}>
+        {folders.loading && <SkeletonRows rows={3} />}
         {(folders.data ?? []).map((s) => (
           <div className="list-row" key={s.path}>
             <div className="grow"><b>{s.name}</b> {!s.listed && <Chip tone="warn">Not listed</Chip>}<small>{s.path}</small></div>

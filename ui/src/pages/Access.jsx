@@ -3,6 +3,7 @@ import { Copy, FolderOpen, KeyRound, TriangleAlert, UserPlus, Trash2 } from 'luc
 import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import { Button, Card, Chip } from '../ui.jsx';
+import { SkeletonCard } from '../loading.jsx';
 
 const AREAS = [
   ['resources', 'Resources', 'Scripts and assets'],
@@ -24,6 +25,8 @@ export default function Access() {
   const host = info.data?.public ? found.data?.address ?? own : own;
 
     const { port = 2022, users = [], problem } = info.data ?? {};
+
+  if (info.loading) return <div className="split-row even"><SkeletonCard rows={3} /><SkeletonCard rows={5} /></div>;
 
   const openWinScp = async () => {
     if (!web) return call('winscp_open');

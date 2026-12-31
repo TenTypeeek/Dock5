@@ -4,6 +4,7 @@ import { invoke } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import { size } from '../format.js';
 import { Button, Card } from '../ui.jsx';
+import { SkeletonRows } from '../loading.jsx';
 
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 
@@ -79,6 +80,7 @@ export default function Manager() {
         </div>}
       >
         <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); upload([...e.dataTransfer.files]); }}>
+          {list.loading && <SkeletonRows rows={6} />}
           <table><tbody>
             {(list.data ?? []).map((entry) => (
               <tr key={entry.name} className={open?.path === join(dir, entry.name) ? 'selected' : ''}>

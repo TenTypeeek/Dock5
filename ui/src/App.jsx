@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, CircleAlert, CircleCheck, LayoutGrid, Loader2, Moon, Plus, Settings as Cog, ShieldAlert, Sun, Trash2 } from 'lucide-react';
+import { Bell, CircleAlert, CircleCheck, LayoutGrid, Moon, Plus, Settings as Cog, ShieldAlert, Sun, Trash2 } from 'lucide-react';
 import { invoke, listen, onSignIn, openDialog, web } from './api.js';
 import { AppContext } from './context.js';
+import { ProgressCard, TopBar, track } from './loading.jsx';
 import { Button } from './ui.jsx';
 import Guide from './Guide.jsx';
 import Mark from './Mark.jsx';
@@ -25,7 +26,10 @@ export default function App() {
   const [signIn, setSignIn] = useState(null);
   const [page, setPage] = useState('home');
   const [booting, setBooting] = useState(true);
-  const [profiles, setProfiles] = useState([]);
+  // null until the first answer, so screens can show placeholders.
+  const [loaded, setProfiles] = useState(null);
+  const profiles = useMemo(() => loaded ?? [], [loaded]);
+  const profilesReady = loaded !== null;
   // Bumped after an action, so its result shows without waiting for the next round.
   const [poke, setPoke] = useState(0);
   const attacked = useRef(false);
@@ -52,7 +56,7 @@ export default function App() {
   /** Runs a backend command and shows any failure. Resolves to undefined on error. */
   const call = useCallback(async (command, args) => {
     try {
-      return (await invoke(command, args)) ?? true;
+      return (await track(invoke(command, args))) ?? true;
     } catch (e) {
       toast(e, true);
       return undefined;
@@ -75,7 +79,7 @@ export default function App() {
     if (await call('save_settings', { settings: { ...current, ...changes } })) await reload();
   }, [call, reload]);
 
-  const refreshProfiles = useCallback(() => invoke('overview').then(setProfiles).catch(() => {}), []);
+  const refreshProfiles = useCallback(() => invoke('overview').then(setProfiles).catch(() => setProfiles((p) => p ?? [])), []);
   useEffect(() => {
     if (ready) refreshProfiles();
   }, [ready, settings?.servers.length, status.servers.join(), refreshProfiles]);
@@ -180,9 +184,10 @@ export default function App() {
     settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer,
     go: setPage,
     profiles,
+    profilesReady,
     refreshProfiles,
     register: () => setGuide('register'),
-  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, profiles, refreshProfiles]);
+  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, profiles, profilesReady, refreshProfiles]);
 
   if (signIn) {
     return (
@@ -196,7 +201,9 @@ export default function App() {
       </div>
     );
   }
-  if (!ready) return <div className="overlay"><Loader2 className="spin" size={32} /></div>;
+  if (!ready) {
+    return <div className="splash" aria-busy="true" aria-label="Starting Dock5"><Mark size="huge" /><i /></div>;
+  }
 
   const Current = PAGES[page];
   const overlays = <>
@@ -208,7 +215,8 @@ export default function App() {
     )}
     {guide && <Guide step={guide} setStep={(step) => { setGuide(step); if (!step) refreshProfiles(); }} />}
     {question && <Question {...question} close={(value) => { question.resolve(value); setQuestion(null); }} />}
-    {progress && <div className="progress" role="status"><Loader2 size={16} className="spin" />{progress}</div>}
+    <TopBar />
+    {progress && <ProgressCard message={progress} />}
     <div className="toasts">
       {toasts.map((t) => (
         <div key={t.id} className={`toast ${t.error ? 'error' : ''}`} onClick={() => setToasts((all) => all.filter((x) => x.id !== t.id))}>

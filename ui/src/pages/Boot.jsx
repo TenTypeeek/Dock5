@@ -7,9 +7,10 @@ import Mark from '../Mark.jsx';
 import { Logo } from '../ServerLogo.jsx';
 import { Tween } from '../motion.js';
 import { Button, Chip } from '../ui.jsx';
+import { Bone, SkeletonServer } from '../loading.jsx';
 
 export default function Boot({ enter, create }) {
-  const { settings, profiles, perf, status, call, selectServer, refreshProfiles } = useApp();
+  const { settings, profiles, profilesReady, perf, status, call, selectServer, refreshProfiles } = useApp();
   const [splash, setSplash] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setSplash(false), 1100);
@@ -39,8 +40,10 @@ export default function Boot({ enter, create }) {
           <Chip>RAM <Tween value={percent(perf.memory_used, perf.memory_total)} />%</Chip>
           <Chip>{size(perf.disk_total - perf.disk_used)} free</Chip>
         </>}
+        {!perf && [70, 70, 90].map((w, i) => <Bone key={i} w={w} h={24} />)}
       </header>
       <div className="server-grid">
+        {!profilesReady && settings.servers.map((s) => <SkeletonServer key={s.path} />)}
         {profiles.map((p, i) => (
           <div key={p.path} className="server-card" role="button" tabIndex={0}
             onClick={async () => { await selectServer(i); enter(); }}

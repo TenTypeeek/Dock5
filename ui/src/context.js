@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
+import { track } from './loading.jsx';
 
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
@@ -9,7 +10,7 @@ export function useLoad(load, deps) {
   const [round, setRound] = useState(0);
   useEffect(() => {
     let current = true;
-    load().then(
+    track(load()).then(
       (data) => current && setState({ loading: false, data, error: null }),
       (error) => current && setState({ loading: false, data: undefined, error: String(error) }),
     );

@@ -8,10 +8,11 @@ import { size } from '../format.js';
 import { useTxAdmin } from '../Guide.jsx';
 import { Tween } from '../motion.js';
 import { LogoPicker } from '../ServerLogo.jsx';
+import { Bone, SkeletonRows } from '../loading.jsx';
 import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 
 export default function Home() {
-  const { server, profiles, status, perf, history, call, ask, toast, reload, go, register, refreshProfiles } = useApp();
+  const { server, profiles, profilesReady, status, perf, history, call, ask, toast, reload, go, register, refreshProfiles } = useApp();
   const openTx = useTxAdmin();
   const [setup, setSetup] = useState(null);
   const [feed, setFeed] = useState([]);
@@ -35,6 +36,8 @@ export default function Home() {
     return <Page title="Home"><Empty icon={FolderOpen} text="No server yet."><Button variant="solid" onClick={() => go('create')}>Create a server</Button></Empty></Page>;
   }
 
+  const waiting = !profilesReady || !perf;
+  const value = (content) => (waiting ? <Bone w={90} h={34} r={12} /> : content);
   const mine = perf?.programs.find((p) => p.name === server.name);
   const address = `${found.data?.address ?? '…'}:${server.port}`;
   const copy = async () => {
@@ -83,17 +86,18 @@ export default function Home() {
       </div>
 
       <div className="stats">
-        <Card title="Players" tone="paper"><div className="stat"><div><strong>{profile?.online ? <Tween value={profile.players.length} /> : '–'}</strong><Chip>{profile?.online ? `of ${profile.max}` : 'offline'}</Chip></div><MiniBars data={history.players.slice(-12)} max={profile?.max || 1} /></div></Card>
-        <Card title="Resources" tone="mist"><div className="stat"><div><strong>{profile?.online ? <Tween value={profile.resources} /> : '–'}</strong><Chip>loaded</Chip></div></div></Card>
-        <Card title="Server CPU" tone="stone"><div className="stat"><div><strong>{mine ? <Tween value={mine.cpu} format={(v) => `${v.toFixed(1)}%`} /> : '–'}</strong><Chip>of the machine</Chip></div></div></Card>
-        <Card title="Server RAM" tone="ink"><div className="stat"><div><strong>{mine ? <Tween value={mine.memory} format={size} /> : '–'}</strong><Chip>in use</Chip></div></div></Card>
+        <Card title="Players" tone="paper"><div className="stat"><div><strong>{value(profile?.online ? <Tween value={profile.players.length} /> : '–')}</strong><Chip>{profile?.online ? `of ${profile.max}` : 'offline'}</Chip></div><MiniBars data={history.players.slice(-12)} max={profile?.max || 1} /></div></Card>
+        <Card title="Resources" tone="mist"><div className="stat"><div><strong>{value(profile?.online ? <Tween value={profile.resources} /> : '–')}</strong><Chip>loaded</Chip></div></div></Card>
+        <Card title="Server CPU" tone="stone"><div className="stat"><div><strong>{value(mine ? <Tween value={mine.cpu} format={(v) => `${v.toFixed(1)}%`} /> : '–')}</strong><Chip>of the machine</Chip></div></div></Card>
+        <Card title="Server RAM" tone="ink"><div className="stat"><div><strong>{value(mine ? <Tween value={mine.memory} format={size} /> : '–')}</strong><Chip>in use</Chip></div></div></Card>
       </div>
 
       <div className="split-row">
         <Card title={`Players online${profile?.online ? ` (${profile.players.length})` : ''}`}>
           <div className="players">
+            {!profilesReady && <SkeletonRows rows={4} />}
             {profile?.players.map((p) => <div key={p.id} className="list-row"><b className="avatar">{p.id}</b><span className="grow">{p.name}</span><span className="dim">{p.ping} ms</span></div>)}
-            {!profile?.players.length && <p className="dim">{profile?.online ? 'Nobody is on right now.' : 'Players show up once the game server is running.'}</p>}
+            {profilesReady && !profile?.players.length && <p className="dim">{profile?.online ? 'Nobody is on right now.' : 'Players show up once the game server is running.'}</p>}
           </div>
         </Card>
         <Card title="Machine load" note="CPU of the whole machine">
