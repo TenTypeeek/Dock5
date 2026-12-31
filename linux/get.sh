@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads Dock5 from GitHub and installs or updates it on Ubuntu:
-#   curl -fsSL https://raw.githubusercontent.com/TenTypeeek/Better-XAMPP/main/linux/get.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/TenTypeeek/Dock5/main/linux/get.sh | sudo bash
 set -euo pipefail
 
 # Wrapped in a function so a half-downloaded script runs nothing.
@@ -15,7 +15,7 @@ main() {
   if [[ -d $src/.git ]]; then
     git -C "$src" pull --ff-only
   else
-    git clone --depth 1 https://github.com/TenTypeeek/Better-XAMPP.git "$src"
+    git clone --depth 1 https://github.com/TenTypeeek/Dock5.git "$src"
   fi
   bash "$src/linux/install.sh" </dev/null
 }

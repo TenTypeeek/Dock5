@@ -34,7 +34,7 @@ The interface is React, in `ui/src`. `npm run ui` builds it into `ui/dist`, whic
 Install straight from GitHub by running this on the server:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/TenTypeeek/Better-XAMPP/main/linux/get.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/TenTypeeek/Dock5/main/linux/get.sh | sudo bash
 ```
 
 It downloads Dock5 to `/opt/dock5-src`, installs MariaDB and Rust, builds it, and runs it as the `dock5` service under its own user. Run the same command again to update.
@@ -42,8 +42,8 @@ It downloads Dock5 to `/opt/dock5-src`, installs MariaDB and Rust, builds it, an
 To read the scripts before running them, clone instead:
 
 ```bash
-git clone https://github.com/TenTypeeek/Better-XAMPP.git
-cd Better-XAMPP
+git clone https://github.com/TenTypeeek/Dock5.git
+cd Dock5
 sudo bash linux/install.sh
 ```
 
