@@ -7,6 +7,8 @@ import { Button } from './ui.jsx';
 import Guide from './Guide.jsx';
 import Mark from './Mark.jsx';
 import { Logo } from './ServerLogo.jsx';
+import Select from './Select.jsx';
+import Tooltips from './Tooltip.jsx';
 import Ai from './pages/Ai.jsx';
 import Boot from './pages/Boot.jsx';
 import Console from './pages/Console.jsx';
@@ -217,6 +219,7 @@ export default function App() {
     {guide && <Guide step={guide} setStep={(step) => { setGuide(step); if (!step) refreshProfiles(); }} />}
     {question && <Question {...question} close={(value) => { question.resolve(value); setQuestion(null); }} />}
     <TopBar />
+    <Tooltips />
     {progress && <ProgressCard message={progress} />}
     <div className="toasts">
       {toasts.map((t) => (
@@ -251,12 +254,16 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <label className="server-switch" title="Active server">
+          <Select
+            className="server-switch"
+            label="Active server"
+            value={settings.active}
+            disabled={!server}
+            onChange={selectServer}
+            options={settings.servers.length ? settings.servers.map((s, i) => ({ value: i, label: s.name })) : [{ value: 0, label: 'No server' }]}
+          >
             <Logo profile={profiles.find((p) => p.path === server?.path) ?? server} size={34} />
-            <select value={settings.active} onChange={(e) => selectServer(Number(e.target.value))} disabled={!server}>
-              {settings.servers.length ? settings.servers.map((s, i) => <option key={s.path} value={i}>{s.name}</option>) : <option>No server</option>}
-            </select>
-          </label>
+          </Select>
         </header>
 
         <aside className="dock">

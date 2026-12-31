@@ -47,8 +47,7 @@ button:disabled { opacity: .4; cursor: default; }
 .btn.danger { min-height: 34px; padding: 0 12px; color: var(--bad); }
 .btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 14%, transparent); }
 .btn.wide { width: 100%; min-height: 46px; }
-input:not([type="checkbox"]), select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; min-width: 0; }
-select { cursor: pointer; }
+input:not([type="checkbox"]), .select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; min-width: 0; }
 input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--solid); flex: none; }
 textarea { width: 100%; min-height: 100px; resize: vertical; font: 14px "Cascadia Mono", Consolas, monospace; }
 .spin { animation: spin .9s linear infinite; }
@@ -66,9 +65,6 @@ textarea { width: 100%; min-height: 100px; resize: vertical; font: 14px "Cascadi
 .pill-nav button:hover { background: var(--soft); }
 .pill-nav button[aria-current] { background: var(--solid); color: var(--on-solid); }
 .pill-nav em { font-style: normal; font-size: 12.5px; background: var(--soft); color: var(--text); border-radius: 99px; padding: 0 8px; }
-.server-switch { justify-self: end; display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--edge); border-radius: 99px; padding: 4px 14px 4px 4px; box-shadow: var(--shadow); }
-.server-switch select { border: 0 !important; background: transparent !important; appearance: none; padding: 4px 0 !important; font-weight: 700; max-width: 170px; text-overflow: ellipsis; }
-.server-switch option { background: var(--panel); }
 .avatar { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 99px; background: var(--soft); font-size: 12.5px; font-weight: 800; }
 .dock { position: fixed; left: 24px; top: 50%; transform: translateY(-50%); z-index: 6; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 99px; background: #161616; color: #d6d6d2; box-shadow: 0 16px 40px #0000002e; border: 1px solid #2b2b2b; }
 .dock button { position: relative; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 99px; }
@@ -290,3 +286,33 @@ dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .skeleton-rows > div { display: flex; align-items: center; gap: 12px; }
 .server-card.skeleton { cursor: default; }
 .server-card.skeleton:hover { transform: none; }
+
+/* Dropdowns */
+.select { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px; font-weight: 700; text-align: left; transition: background-color .15s, border-color .15s; }
+.select:hover:not(:disabled), .select[aria-expanded="true"] { border-color: var(--dim); }
+.select svg { flex: none; transition: transform .25s; }
+.select[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field .select { color: var(--text); font-size: 15px; width: 100%; }
+.select.server-switch { justify-self: end; max-width: 260px; min-height: 0; background: var(--panel); border-color: var(--edge); border-radius: 99px; padding: 4px 14px 4px 4px; box-shadow: var(--shadow); }
+.select.server-switch:hover:not(:disabled) { background: var(--soft); }
+.menu { position: fixed; z-index: 30; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; max-width: min(360px, 94vw); border-radius: 20px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 20px 50px #0004; animation: menu .18s ease both; }
+.menu [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 12px; border-radius: 14px; font-weight: 600; cursor: pointer; flex: none; }
+.menu [role="option"].active { background: var(--soft); }
+.menu [role="option"][aria-selected="true"] { background: var(--solid); color: var(--on-solid); }
+.menu [role="option"] small { display: inline; margin-left: 10px; color: inherit; opacity: .6; }
+.menu svg { flex: none; }
+@keyframes menu { from { opacity: 0; transform: translateY(-4px); } }
+
+/* Tooltips */
+.tip { position: fixed; top: 0; left: 0; z-index: 50; max-width: min(360px, 90vw); padding: 7px 12px; border-radius: 12px; background: var(--solid); color: var(--on-solid); font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 10px 30px #0004; animation: appear .15s both; }
+
+/* One hover language: a soft fill, and solid controls ease back a step. */
+.btn, .pill-nav button, .dock button, .segmented button, .tables button, .entry, .crumbs button, .brand, .list-row, tbody tr { transition: background-color .15s, color .15s, opacity .15s, transform .25s cubic-bezier(.34,1.56,.64,1); }
+.btn.solid:hover:not(:disabled) { opacity: .85; }
+.segmented button:not([aria-selected="true"]):hover { background: color-mix(in srgb, var(--raise) 55%, transparent); color: var(--text); }
+.pill-nav button[aria-current]:hover { background: var(--solid); opacity: .85; }
+.tables button[aria-current="true"]:hover { background: var(--solid); opacity: .85; }
+.brand:hover .logo { opacity: .75; }
+.entry:hover { text-decoration: underline; }
+.list-row:hover { background: color-mix(in srgb, var(--soft) 60%, var(--line)); }

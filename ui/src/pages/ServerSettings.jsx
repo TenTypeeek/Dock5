@@ -3,6 +3,7 @@ import { Save, Shuffle } from 'lucide-react';
 import { invoke } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import { Bone } from '../loading.jsx';
+import Select from '../Select.jsx';
 import { LogoPicker } from '../ServerLogo.jsx';
 import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 
@@ -54,13 +55,18 @@ function Form({ server }) {
         </Card>
         <Card title="FXServer version">
           {builds.loading ? <Bone h={42} r={14} /> : (
-            <label className="field">Version this server runs
-              <select value={form.build} onChange={set('build')}>
-                <option value="">The one chosen in Dock5 settings</option>
-                {form.build && !builds.data?.some((b) => String(b.build) === form.build) && <option value={form.build}>{form.build}</option>}
-                {builds.data?.map((b) => <option key={b.build} value={String(b.build)}>{b.build}{b.downloaded ? ' · downloaded' : ''}</option>)}
-              </select>
-            </label>
+            <div className="field">Version this server runs
+              <Select
+                label="FXServer version"
+                value={form.build}
+                onChange={(build) => setForm((f) => ({ ...f, build }))}
+                options={[
+                  { value: '', label: 'The one chosen in Dock5 settings' },
+                  ...(form.build && !builds.data?.some((b) => String(b.build) === form.build) ? [{ value: form.build, label: form.build }] : []),
+                  ...(builds.data ?? []).map((b) => ({ value: String(b.build), label: String(b.build), note: b.downloaded ? 'Downloaded' : '' })),
+                ]}
+              />
+            </div>
           )}
           {builds.error && <p className="warning">{builds.error}</p>}
           <p className="dim small">A version you have not used yet is downloaded when you save. Each server can run a different one.</p>

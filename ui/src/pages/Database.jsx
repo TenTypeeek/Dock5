@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, DatabaseZap, Download, HardDriveDownload, Play, Plus, Trash2, Upload } from 'lucide-react';
 import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
+import Select from '../Select.jsx';
 import { size } from '../format.js';
 import { Button, Card, Chip, Empty, Page, Segmented } from '../ui.jsx';
 import { SkeletonCard, SkeletonRows } from '../loading.jsx';
@@ -139,7 +140,7 @@ function Browser({ databases, preferred, reload }) {
   return (
     <>
       <div className="row">
-        <select value={db} onChange={(e) => setChosen(e.target.value)}>{names.map((n) => <option key={n}>{n}</option>)}</select>
+        <Select label="Database" value={db} onChange={setChosen} options={names.map((n) => ({ value: n, label: n }))} />
         <span className="grow" />
         <Button icon={Plus} onClick={async () => {
           const name = await ask('Name of the new database', { input: '', confirm: 'Create' });
