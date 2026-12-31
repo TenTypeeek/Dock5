@@ -4,6 +4,7 @@ import { invoke, listen, onSignIn, openDialog, web } from './api.js';
 import { AppContext } from './context.js';
 import { Button } from './ui.jsx';
 import Guide from './Guide.jsx';
+import Mark from './Mark.jsx';
 import { Logo } from './ServerLogo.jsx';
 import Ai from './pages/Ai.jsx';
 import Boot from './pages/Boot.jsx';
@@ -187,7 +188,7 @@ export default function App() {
     return (
       <div className="overlay">
         <form className="sheet" onSubmit={(e) => { e.preventDefault(); const done = signIn; setSignIn(null); done(e.target.token.value); }}>
-          <div className="logo big">D5</div>
+          <Mark size="big" />
           <h2>Sign in to Dock5</h2>
           <input name="token" type="password" placeholder="Access token" required autoFocus />
           <button type="submit" className="btn solid wide">Sign in</button>
@@ -231,7 +232,7 @@ export default function App() {
       <div className="app">
         <header className="top">
           <button type="button" className="brand" title="All servers" onClick={() => setBooting(true)}>
-            <span className="logo">D5</span>
+            <Mark />
             <span><b>Dock5</b><small>All servers</small></span>
           </button>
           <nav className="pill-nav">

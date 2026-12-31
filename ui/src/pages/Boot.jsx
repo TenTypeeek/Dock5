@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, Play, Plus, Square, Users } from 'lucide-react';
 import { useApp } from '../context.js';
 import { percent, size } from '../format.js';
+import Mark from '../Mark.jsx';
 import { Logo } from '../ServerLogo.jsx';
 import { Tween } from '../motion.js';
 import { Button, Chip } from '../ui.jsx';
@@ -16,7 +17,7 @@ export default function Boot({ enter, create }) {
   }, []);
 
   if (splash) {
-    return <div className="splash"><span className="logo huge">D5</span><i /></div>;
+    return <div className="splash"><Mark size="huge" /><i /></div>;
   }
 
   const running = profiles.filter((p) => p.running).length;
@@ -31,7 +32,7 @@ export default function Boot({ enter, create }) {
   return (
     <div className="boot">
       <header>
-        <span className="logo big">D5</span>
+        <Mark size="big" />
         <div className="grow"><h1>Choose a server</h1><p className="dim">{settings.servers.length} servers, {running} running, {players} players online</p></div>
         {perf && <>
           <Chip>CPU <Tween value={perf.cpu} />%</Chip>
