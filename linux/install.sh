@@ -26,6 +26,15 @@ if ! id dock5 >/dev/null 2>&1; then
 fi
 install -d -o dock5 -g dock5 -m 750 /var/lib/dock5 /var/lib/dock5/data /var/lib/dock5/servers
 install -d /opt/dock5
+
+# Ubuntu confines MariaDB with AppArmor. Let it use Dock5's data folder, and nothing more.
+if [[ -f /etc/apparmor.d/mariadbd ]]; then
+  install -d /etc/apparmor.d/local
+  if ! grep -qs '/var/lib/dock5/data/' /etc/apparmor.d/local/mariadbd; then
+    printf '/var/lib/dock5/data/ r,\n/var/lib/dock5/data/** rwk,\n' >> /etc/apparmor.d/local/mariadbd
+  fi
+  apparmor_parser -r /etc/apparmor.d/mariadbd
+fi
 systemctl stop dock5 2>/dev/null || true
 install -m 755 "$repo/target/release/dock5-server" /opt/dock5/dock5-server
 install -m 644 "$repo/linux/dock5.service" /etc/systemd/system/dock5.service

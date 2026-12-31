@@ -510,6 +510,8 @@ listen('progress', (e) => {
 });
 
 linux = (await invoke('platform')) === 'linux';
+// The installer's folder for servers; the service cannot write to most other places.
+if (linux) draft.folder = '/var/lib/dock5/servers';
 await loadSettings();
 await refreshStatus();
 show('dock');

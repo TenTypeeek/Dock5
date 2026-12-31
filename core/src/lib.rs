@@ -47,6 +47,15 @@ impl App {
 
     /// The single entry point both interfaces call. Blocks until the command is done.
     pub fn invoke(&self, cmd: &str, a: Value) -> R<Value> {
+        let result = self.run(cmd, a);
+        // Sent after failures too, so the progress bar never stays behind.
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server") {
+            (self.emit)("progress", Value::String("Done".into()));
+        }
+        result
+    }
+
+    fn run(&self, cmd: &str, a: Value) -> R<Value> {
         let store = &self.store;
         match cmd {
             "platform" => out(std::env::consts::OS),

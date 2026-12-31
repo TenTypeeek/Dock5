@@ -255,7 +255,6 @@ pub fn create_server(app: &App, new: NewServer) -> R<()> {
     if !Path::new(&store.get().fxserver).is_file() {
         save_fxserver(app)?;
     }
-    progress(app, "Done");
     Ok(())
 }
 

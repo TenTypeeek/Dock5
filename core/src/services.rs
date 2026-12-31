@@ -173,6 +173,8 @@ pub fn start_database(app: &App) -> R<()> {
         cmd.arg(format!("--datadir={}", data.display()));
         let out = cmd.output().map_err(err)?;
         if !out.status.success() {
+            // A half-made folder would look initialised next time. It holds no user data yet.
+            let _ = std::fs::remove_dir_all(&data);
             return Err(format!(
                 "Could not create the database folder: {}{}",
                 String::from_utf8_lossy(&out.stdout),
