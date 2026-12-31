@@ -109,6 +109,7 @@ pub fn delete(app: &App, path: String) -> R<String> {
         }
         app.store.set(s)?;
     }
+    app.users.retain(|u| u.server != path)?;
     if let (Some(db), Some(_)) = (&db, &backup) {
         let sql = format!("DROP DATABASE {}", database::ident(db));
         database::connect(&app.store.get(), None)?.query_drop(sql).map_err(err)?;

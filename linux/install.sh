@@ -65,4 +65,5 @@ New servers are created in /opt/dock5/servers.
 The first uses port 30120 for players and 40120 for txAdmin, the next 30121 and 40121, and so on.
 To open txAdmin through SSH, add for example:  -L 40120:127.0.0.1:40120
 Players need the game port open (TCP and UDP). Keep txAdmin ports closed in your firewall.
+Files are reachable over SFTP on port 2022, from this server only until you allow more on the Files page.
 DONE

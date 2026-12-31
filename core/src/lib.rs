@@ -1,14 +1,18 @@
 //! Everything Dock5 does, independent of how it is shown: desktop window or web panel.
 
+mod access;
 mod database;
 mod download;
+mod files;
 mod manage;
 mod perf;
 mod resources;
 mod services;
 mod settings;
 mod setup;
+mod sftp;
 mod txadmin;
+mod users;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -46,6 +50,8 @@ pub struct App {
     pub(crate) emit: Emit,
     /// Where new servers are created.
     pub(crate) servers_dir: PathBuf,
+    pub(crate) users: Arc<users::Users>,
+    pub(crate) sftp: Mutex<Option<sftp::Running>>,
     pub(crate) monitor: Mutex<perf::Monitor>,
     /// Held during downloads and setup, which share one scratch folder.
     pub(crate) job: Mutex<()>,
@@ -64,7 +70,22 @@ impl App {
     pub fn new(dir: PathBuf, emit: Emit) -> std::io::Result<App> {
         std::fs::create_dir_all(&dir)?;
         let servers_dir = servers_dir(&dir);
-        Ok(App { store: settings::Store::load(dir), services: Default::default(), emit, servers_dir, monitor: Default::default(), job: Mutex::new(()) })
+        let users = Arc::new(users::Users::load(dir.join("sftp_users.json")));
+        let app = App {
+            store: settings::Store::load(dir),
+            services: Default::default(),
+            emit,
+            servers_dir,
+            users,
+            sftp: Mutex::new(None),
+            monitor: Default::default(),
+            job: Mutex::new(()),
+        };
+        // People with accounts expect to connect without anyone opening the panel first.
+        if !app.users.is_empty() {
+            let _ = files::ensure(&app);
+        }
+        Ok(app)
     }
 
     /// The single entry point both interfaces call. Blocks until the command is done.
@@ -82,7 +103,19 @@ impl App {
         match cmd {
             "platform" => out(std::env::consts::OS),
             "get_settings" => out(store.get()),
-            "save_settings" => out(store.set(arg(&a, "settings")?)?),
+            "save_settings" => {
+                store.set(arg(&a, "settings")?)?;
+                // Accounts of servers that left the list go with them.
+                let listed = store.get().servers;
+                self.users.retain(|u| listed.iter().any(|s| s.path == u.server))?;
+                out(())
+            }
+            "sftp_info" => out(files::info(self)),
+            "sftp_add" => out(files::add(self, arg(&a, "grants")?, arg(&a, "write")?)?),
+            "sftp_reset" => out(self.users.reset(&arg::<String>(&a, "name")?)?),
+            "sftp_remove" => out(files::remove(self, &arg::<String>(&a, "name")?)?),
+            "sftp_login" => out(files::login(self)?),
+            "winscp_open" => out(files::winscp(self)?),
             "status" => out(services::status(self)),
             "logs" => out(services::logs(self, &arg::<String>(&a, "service")?)),
             "db_start" => out(services::start_database(self)?),
@@ -125,6 +158,7 @@ impl App {
 
     /// Stops whatever this process started.
     pub fn shutdown(&self) {
+        *self.sftp.lock().unwrap() = None;
         services::fx_stop_all(self);
         if self.services.running("database") {
             let _ = services::stop_database(self);

@@ -10,3 +10,7 @@ mysql = { version = "26", default-features = false, features = ["minimal-rust"] 
 ureq = { version = "3", features = ["json"] }
 sha2 = "0.10"
 sysinfo = { version = "0.37", default-features = false, features = ["system", "disk", "network"] }
+russh = { version = "0.67", default-features = false, features = ["ring", "flate2"] }
+russh-sftp = "4"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "fs", "sync", "macros"] }
+getrandom = "0.3"

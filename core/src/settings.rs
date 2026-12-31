@@ -50,6 +50,9 @@ pub struct Settings {
     pub db_password: String,
     /// Full path to FXServer.exe.
     pub fxserver: String,
+    pub sftp_port: u16,
+    /// Whether other computers may connect to SFTP.
+    pub sftp_public: bool,
 }
 
 impl Default for Settings {
@@ -62,6 +65,8 @@ impl Default for Settings {
             db_port: if cfg!(windows) { 3306 } else { 3307 },
             db_password: String::new(),
             fxserver: String::new(),
+            sftp_port: 2022,
+            sftp_public: false,
         }
     }
 }

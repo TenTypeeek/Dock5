@@ -1,6 +1,7 @@
 import { invoke, listen, openDialog, web } from './bridge.js';
 import { createGuides } from './welcome.js';
 import { createPerformance } from './performance.js';
+import { createFiles } from './files.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -183,6 +184,7 @@ async function dockView() {
     if (registration && !registration.registered) guides.register();
     else guides.openTxAdmin(registration ?? { port: server.txa_port, registered: true });
   }, { className: 'primary' });
+  const openFiles = () => show('files');
   const feed = h('div', { className: 'feed mono' });
   const add = (line) => {
     feed.append(h('div', {}, line));
@@ -215,6 +217,7 @@ async function dockView() {
         h('div', { className: 'grow' },
           h('h1', {}, server ? server.name : 'Welcome to Dock5'),
           h('p', { className: 'dim' }, server ? server.path : 'Create a server, or add an existing folder in Settings.')),
+        server && action('Files', openFiles, { title: 'Open the resources folder in WinSCP' }),
         server?.txadmin && txButton),
       h('div', { className: 'cards' }, db.el, fx.el),
       list,
@@ -604,7 +607,13 @@ function serverRow({ name, path, listed }) {
 
 const performanceView = createPerformance({ h, icon, invoke, pageHead });
 
-const views = { performance: performanceView.view, dock: dockView, database: databaseView, console: consoleView, resources: resourcesView, create: createView, settings: settingsView };
+const filesView = createFiles({
+  h, icon, action, call, invoke, ask, toast, web, pageHead, empty, saveSettings,
+  render: () => render(),
+  settings: () => settings,
+});
+
+const views = { files: filesView.view, performance: performanceView.view, dock: dockView, database: databaseView, console: consoleView, resources: resourcesView, create: createView, settings: settingsView };
 let renderId = 0;
 
 async function render() {
