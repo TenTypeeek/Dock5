@@ -70,6 +70,7 @@ sudo bash linux/install.sh
 
 - The first visit asks for the setup key and creates the **owner** account: username, password and, if you like, a picture.
 - The owner adds users under Account. Dock5 makes up their username and password; they need no key. They can do everything except manage accounts, which includes changing server files, so only add people you trust.
+- You stay signed in, through restarts and updates, until you sign out. Visiting at least once every 400 days (the longest browsers allow) keeps it going. Changing your password signs your other devices out.
 - Anyone can add a passkey (Windows Hello, phone or security key) on a domain name.
 - Forgot the owner password: delete `/var/lib/dock5/data/accounts.json`, restart `dock5`, and set up again with the key in `/var/lib/dock5/data/token`.
 - Every screen has its own address, such as `/alpha-city/database`.

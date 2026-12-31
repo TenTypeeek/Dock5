@@ -172,7 +172,7 @@ fn handle(mut request: Request, panel: &Panel) {
         let secure = if panel.origin.as_deref().is_some_and(|o| o.starts_with("https:")) { "; Secure" } else { "" };
         let cookie = match change {
             Cookie::Keep => None,
-            Cookie::Set(token) => Some(format!("dock5={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=1209600{secure}")),
+            Cookie::Set(token) => Some(format!("dock5={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000{secure}")),
             Cookie::Clear => Some(format!("dock5=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}")),
         };
         let mut body = match result {

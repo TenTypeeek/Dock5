@@ -16,7 +16,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const SESSION: Duration = Duration::from_secs(14 * 24 * 3600);
+/// Sign-ins do not expire. Past this many per person, the oldest one goes.
+const DEVICES: usize = 20;
 const CHALLENGE: Duration = Duration::from_secs(300);
 /// Failed sign-ins from one address before it has to wait.
 const TRIES: u32 = 6;
@@ -47,11 +48,18 @@ struct Account {
     passkeys: Vec<Passkey>,
 }
 
+/// One signed-in browser. Only the hash of its cookie is kept, so this file signs nobody in.
+#[derive(Serialize, Deserialize, Clone)]
+struct Session {
+    hash: String,
+    user: String,
+}
+
 #[derive(Default)]
 struct State {
     accounts: Vec<Account>,
-    /// Hash of the cookie -> who, until when.
-    sessions: HashMap<[u8; 32], (String, Instant)>,
+    /// Oldest first.
+    sessions: Vec<Session>,
     challenges: HashMap<String, Instant>,
     failures: HashMap<IpAddr, (u32, Instant)>,
 }
@@ -77,6 +85,7 @@ impl Origin {
 
 pub struct Auth {
     file: PathBuf,
+    sessions_file: PathBuf,
     /// Needed once, to create the owner.
     setup_key: String,
     state: Mutex<State>,
@@ -115,6 +124,21 @@ fn words(length: usize) -> R<String> {
 /// Compares without stopping at the first difference, so timing reveals nothing.
 pub fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+fn fingerprint(cookie: &str) -> String {
+    Sha256::digest(cookie.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Replaces a file in one step, readable by the service only.
+fn write_private(file: &std::path::Path, data: &[u8]) -> R<()> {
+    let next = file.with_extension("new");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(&next).and_then(|mut f| f.write_all(data)).map_err(err)?;
+    std::fs::rename(next, file).map_err(err)
 }
 
 fn hash_password(password: &str) -> R<String> {
@@ -202,18 +226,27 @@ impl Auth {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
             Err(e) => panic!("cannot read {}: {e}", file.display()),
         };
-        Auth { file, setup_key, state: Mutex::new(State { accounts, ..State::default() }) }
+        let sessions_file = file.with_file_name(format!("{}-sessions.json", file.file_stem().unwrap_or_default().to_string_lossy()));
+        // Losing this file only means signing in again.
+        let sessions = std::fs::read(&sessions_file).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+        Auth { file, sessions_file, setup_key, state: Mutex::new(State { accounts, sessions, ..State::default() }) }
     }
 
     fn save(&self, accounts: &[Account]) -> R<()> {
-        let data = serde_json::to_vec_pretty(accounts).map_err(err)?;
-        let next = self.file.with_extension("new");
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options.open(&next).and_then(|mut f| f.write_all(&data)).map_err(err)?;
-        std::fs::rename(next, &self.file).map_err(err)
+        write_private(&self.file, &serde_json::to_vec_pretty(accounts).map_err(err)?)
+    }
+
+    /// Ends every session `keep` rejects, and writes the rest down.
+    fn retain_sessions(&self, state: &mut State, keep: impl Fn(&Session) -> bool) {
+        state.sessions.retain(keep);
+        self.save_sessions(state);
+    }
+
+    fn save_sessions(&self, state: &State) {
+        let written = serde_json::to_vec(&state.sessions).map_err(err).and_then(|d| write_private(&self.sessions_file, &d));
+        if let Err(e) = written {
+            eprintln!("Sign-ins could not be saved, so a restart will end them: {e}");
+        }
     }
 
     pub fn has_accounts(&self) -> bool {
@@ -222,20 +255,21 @@ impl Auth {
 
     /// Who a session cookie belongs to.
     pub fn user(&self, cookie: &str) -> Option<String> {
-        let key: [u8; 32] = Sha256::digest(cookie.as_bytes()).into();
-        let mut state = self.state.lock().unwrap();
-        let (name, until) = state.sessions.get(&key)?.clone();
-        if Instant::now() > until || !state.accounts.iter().any(|a| a.name == name) {
-            state.sessions.remove(&key);
-            return None;
-        }
-        Some(name)
+        let hash = fingerprint(cookie);
+        let state = self.state.lock().unwrap();
+        let name = &state.sessions.iter().find(|x| x.hash == hash)?.user;
+        state.accounts.iter().any(|a| &a.name == name).then(|| name.clone())
     }
 
-    fn start(state: &mut State, name: &str) -> R<Cookie> {
+    fn start(&self, state: &mut State, name: &str) -> R<Cookie> {
         let token = URL_SAFE_NO_PAD.encode(random(32)?);
-        state.sessions.retain(|_, (_, until)| Instant::now() < *until);
-        state.sessions.insert(Sha256::digest(token.as_bytes()).into(), (name.to_string(), Instant::now() + SESSION));
+        if state.sessions.iter().filter(|x| x.user == name).count() >= DEVICES {
+            if let Some(oldest) = state.sessions.iter().position(|x| x.user == name) {
+                state.sessions.remove(oldest);
+            }
+        }
+        state.sessions.push(Session { hash: fingerprint(&token), user: name.to_string() });
+        self.save_sessions(state);
         Ok(Cookie::Set(token))
     }
 
@@ -281,7 +315,9 @@ impl Auth {
         let account = Account { name: name.clone(), password: hash_password(text(a, "password"))?, owner: true, picture: check_picture(text(a, "picture"))?, passkeys: vec![] };
         self.save(std::slice::from_ref(&account))?;
         state.accounts = vec![account];
-        Self::start(&mut state, &name)
+        // A new owner starts clean, even after the accounts file was deleted to reset.
+        state.sessions.clear();
+        self.start(&mut state, &name)
     }
 
     fn login(&self, from: IpAddr, a: &Value) -> R<Cookie> {
@@ -295,7 +331,7 @@ impl Auth {
             Some((name, hash)) if matches(text(a, "password"), &hash) => {
                 let mut state = self.state.lock().unwrap();
                 state.failures.remove(&from);
-                Self::start(&mut state, &name)
+                self.start(&mut state, &name)
             }
             _ => {
                 self.failed(from);
@@ -338,7 +374,7 @@ impl Auth {
         let mut state = self.state.lock().unwrap();
         let found = state.accounts.iter().find_map(|x| x.passkeys.iter().find(|p| p.id == text(a, "id")).map(|p| (x.name.clone(), p.clone())));
         match found {
-            Some((name, passkey)) if genuine && verify(&passkey, &message, &signed) => Self::start(&mut state, &name),
+            Some((name, passkey)) if genuine && verify(&passkey, &message, &signed) => self.start(&mut state, &name),
             _ => {
                 drop(state);
                 self.failed(from);
@@ -358,8 +394,8 @@ impl Auth {
     }
 
     fn end_sessions(&self, name: &str, except: &str) {
-        let keep: [u8; 32] = Sha256::digest(except.as_bytes()).into();
-        self.state.lock().unwrap().sessions.retain(|key, (who, _)| who != name || *key == keep);
+        let keep = fingerprint(except);
+        self.retain_sessions(&mut self.state.lock().unwrap(), |x| x.user != name || x.hash == keep);
     }
 
     fn own(&self, me: &str, cookie: &str, cmd: &str, a: &Value, origin: Option<&Origin>) -> R<Value> {
@@ -456,7 +492,7 @@ impl Auth {
                 next.retain(|x| x.name != name);
                 self.save(&next)?;
                 state.accounts = next;
-                state.sessions.retain(|_, (who, _)| who != name);
+                self.retain_sessions(&mut state, |x| x.user != name);
                 Ok(Value::Null)
             }
             _ => Err("Unknown request.".into()),
@@ -472,11 +508,13 @@ impl Auth {
         };
         let answer = |result: R<Value>| (if result.is_ok() { 200 } else { 400 }, result, Cookie::Keep);
         match cmd {
-            "state" => answer(Ok(self.describe(me.as_deref(), origin))),
+            // Asked on every visit, which renews the cookie, so it never runs out in use.
+            "state" => (200, Ok(self.describe(me.as_deref(), origin)), if me.is_some() { Cookie::Set(cookie.to_string()) } else { Cookie::Keep }),
             "setup" => done(self.setup(from, a)),
             "login" => done(self.login(from, a)),
             "logout" => {
-                self.state.lock().unwrap().sessions.remove::<[u8; 32]>(&Sha256::digest(cookie.as_bytes()).into());
+                let hash = fingerprint(cookie);
+                self.retain_sessions(&mut self.state.lock().unwrap(), |x| x.hash != hash);
                 (200, Ok(Value::Null), Cookie::Clear)
             }
             "challenge" => answer(self.challenge().and_then(|challenge| {
@@ -506,6 +544,7 @@ mod tests {
     fn auth(name: &str) -> Auth {
         let file = std::env::temp_dir().join(format!("dock5-auth-{name}-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_file(file.with_file_name(format!("{}-sessions.json", file.file_stem().unwrap().to_string_lossy())));
         Auth::load(file, "the-setup-key".into())
     }
 
@@ -591,6 +630,17 @@ mod tests {
         let mut forged = answer(client(&auth, "webauthn.get"), &data);
         forged["signature"] = json!(URL_SAFE_NO_PAD.encode([0u8; 70]));
         assert!(call(&auth, "passkey_login", forged, "").0.is_err());
+    }
+
+    #[test]
+    fn a_sign_in_survives_a_restart_until_signed_out() {
+        let first = auth("restart");
+        let session = owner(&first);
+        let restarted = Auth::load(first.file.clone(), "the-setup-key".into());
+        assert_eq!(restarted.user(&session).as_deref(), Some("boss"));
+        assert!(!std::fs::read_to_string(&restarted.sessions_file).unwrap().contains(&session), "the cookie itself is never stored");
+        call(&restarted, "logout", json!({}), &session).0.unwrap();
+        assert!(Auth::load(first.file.clone(), "the-setup-key".into()).user(&session).is_none());
     }
 
     #[test]
