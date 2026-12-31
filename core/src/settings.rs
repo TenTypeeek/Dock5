@@ -26,6 +26,12 @@ pub struct Server {
     pub data: String,
     /// This server's own database port. 0 means it uses the shared one.
     pub db_port: u16,
+    /// FXServer version. Empty means the one chosen in Dock5's settings.
+    pub build: String,
+    /// Highest sv_maxClients txAdmin will allow. 0 means no limit from Dock5.
+    pub max_slots: u16,
+    /// Start with Dock5.
+    pub autostart: bool,
 }
 
 impl Server {

@@ -3,6 +3,8 @@
 mod access;
 mod address;
 mod bridge;
+mod builds;
+mod config;
 mod database;
 mod dbadmin;
 mod download;
@@ -105,7 +107,7 @@ impl App {
     pub fn invoke(&self, cmd: &str, a: Value) -> R<Value> {
         let result = self.run(cmd, a);
         // Sent after failures too, so the progress bar never stays behind.
-        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install") {
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save") {
             (self.emit)("progress", Value::String("Done".into()));
         }
         result
@@ -124,6 +126,20 @@ impl App {
             *running = Some(mcp::start(Arc::downgrade(self), token, s.mcp_port)?);
         }
         Ok(())
+    }
+
+    /// Starts the servers marked to start with Dock5, without holding up the app.
+    pub fn autostart(self: &Arc<Self>) {
+        let app = self.clone();
+        std::thread::spawn(move || {
+            for server in app.store.get().servers.iter().filter(|s| s.autostart) {
+                if let Err(e) = services::fx_start_for(&app, server) {
+                    (app.emit)("progress", Value::String(format!("Could not start {}: {e}", server.name)));
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    (app.emit)("progress", Value::String("Done".into()));
+                }
+            }
+        });
     }
 
     fn run(&self, cmd: &str, a: Value) -> R<Value> {
@@ -151,7 +167,9 @@ impl App {
             "clean_up" => out(dbadmin::clean_up(self)),
             "overview" => out(profile::all(self)),
             "upload_logo" => out(profile::upload_logo(self, &arg::<String>(&a, "data")?)?),
-            "rotate_ports" => out(setup::rotate_ports(self)?),
+            "rotate_ports" => out(config::rotate_ports(self)?),
+            "server_save" => out(config::save(self, &arg::<String>(&a, "path")?, arg(&a, "changes")?)?),
+            "fx_builds" => out(builds::list(self)?),
             "add_server" => out(setup::add_server(self, arg(&a, "folder")?)?),
             "fm_list" => out(explorer::list(store, &arg::<String>(&a, "path")?)?),
             "fm_read" => out(explorer::read(store, &arg::<String>(&a, "path")?)?),

@@ -1,6 +1,6 @@
 // The selected server's own page.
 import { useEffect, useState } from 'react';
-import { Copy, ExternalLink, FolderOpen, Database as DatabaseIcon, Play, Shuffle, ShieldCheck, Square } from 'lucide-react';
+import { Copy, ExternalLink, FolderOpen, Database as DatabaseIcon, Play, Shuffle, ShieldCheck, SlidersHorizontal, Square } from 'lucide-react';
 import { invoke, listen } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import { Bars, MiniBars } from '../charts.jsx';
@@ -45,15 +45,13 @@ export default function Home() {
   };
   const unregistered = running && setup && !setup.registered;
   const rotate = async () => {
-    const restart = running ? ' It is restarted, and players are disconnected.' : '';
+    const restart = running ? ' It restarts now, so players are disconnected.' : ' They are used when you next start it.';
     if (!(await ask(`Give ${server.name} new random game and txAdmin ports?${restart} The connect address changes, and any firewall rule or SSH tunnel for the old ports has to be updated.`, { confirm: 'New ports' }))) return;
-    if (running && !(await call('fx_stop'))) return;
     const ports = await call('rotate_ports');
     if (ports) {
       await reload();
-      toast(`New ports: game ${ports[0]}, txAdmin ${ports[1]}`);
+      toast(`${running ? 'Restarted on new ports' : 'New ports'}: game ${ports[0]}, txAdmin ${ports[1]}`);
     }
-    if (running) await call('fx_start');
     refreshProfiles();
   };
   const toggle = async () => { await call(running ? 'fx_stop' : 'fx_start'); refreshProfiles(); };
@@ -81,6 +79,7 @@ export default function Home() {
       <div className="row actions">
         <Button icon={Copy} onClick={copy}>connect {address}</Button>
         <Button icon={Shuffle} onClick={rotate}>New ports</Button>
+        <Button icon={SlidersHorizontal} onClick={() => go('server')}>Server settings</Button>
         <Button icon={FolderOpen} onClick={() => go('files')}>Files</Button>
         <Button icon={DatabaseIcon} onClick={() => go('database')}>Database {server.db && `· ${server.db}`}</Button>
       </div>

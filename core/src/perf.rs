@@ -65,6 +65,32 @@ fn tree(root: u32, children: &HashMap<Pid, Vec<Pid>>) -> Vec<Pid> {
     found
 }
 
+/// Everything a process has started, with when each began so a reused id is not mistaken for it.
+pub fn descendants(root: u32) -> Vec<(Pid, u64)> {
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
+    for (pid, p) in system.processes() {
+        if let (None, Some(parent)) = (p.thread_kind(), p.parent()) {
+            children.entry(parent).or_default().push(*pid);
+        }
+    }
+    tree(root, &children).into_iter().skip(1).filter_map(|p| Some((p, system.process(p)?.start_time()))).collect()
+}
+
+pub fn kill_survivors(found: &[(Pid, u64)]) {
+    if found.is_empty() {
+        return;
+    }
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    for (pid, started) in found {
+        if let Some(p) = system.process(*pid).filter(|p| p.start_time() == *started) {
+            p.kill();
+        }
+    }
+}
+
 pub fn snapshot(app: &App) -> Snapshot {
     let mut m = app.monitor.lock().unwrap();
     let elapsed = m.read_at.elapsed().as_secs_f64();

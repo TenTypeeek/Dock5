@@ -1,0 +1,81 @@
+import { useEffect, useState } from 'react';
+import { Save, Shuffle } from 'lucide-react';
+import { invoke } from '../api.js';
+import { useApp, useLoad } from '../context.js';
+import { Bone } from '../loading.jsx';
+import { LogoPicker } from '../ServerLogo.jsx';
+import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
+
+const fields = (s) => ({ name: s.name, build: s.build ?? '', port: s.port, txa_port: s.txa_port, max_slots: s.max_slots ?? 0, autostart: !!s.autostart });
+
+export default function ServerSettings() {
+  const { server } = useApp();
+  if (!server) return <Page title="Server settings"><Empty icon={Save} text="Create a server first." /></Page>;
+  // Keyed, so switching servers starts from that server's own values.
+  return <Form key={server.path} server={server} />;
+}
+
+function Form({ server }) {
+  const { profiles, status, call, ask, toast, reload, refreshProfiles } = useApp();
+  const [form, setForm] = useState(() => fields(server));
+  const builds = useLoad(() => invoke('fx_builds'), []);
+  const running = !!status.fxserver.running;
+  // Ports can also change from elsewhere, such as the New ports button.
+  useEffect(() => setForm(fields(server)), [server.port, server.txa_port]);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const number = (v) => Math.max(0, Math.min(65535, Number(v) || 0));
+  const changes = { ...form, port: number(form.port), txa_port: number(form.txa_port), max_slots: number(form.max_slots) };
+  const before = fields(server);
+  const changed = Object.keys(before).some((k) => before[k] !== changes[k]);
+  const needsRestart = ['build', 'port', 'txa_port', 'max_slots'].some((k) => before[k] !== changes[k]);
+
+  const apply = async () => {
+    if (running && needsRestart && !(await ask('This restarts the server, so players are disconnected.', { confirm: 'Save and restart' }))) return;
+    const restarted = await call('server_save', { path: server.path, changes });
+    if (restarted === undefined) return;
+    await reload();
+    refreshProfiles();
+    toast(running && needsRestart ? 'Saved and restarted' : 'Saved');
+  };
+
+  return (
+    <Page
+      title="Server settings"
+      chip={<Chip><i className={`live ${running ? 'on' : ''}`} />{server.name}</Chip>}
+      toolbar={<><span className="grow" /><Button variant="solid" icon={Save} disabled={!changed} onClick={apply}>{running && needsRestart ? 'Save and restart' : 'Save changes'}</Button></>}
+    >
+      <div className="split-row even">
+        <Card title="General">
+          <div className="row"><LogoPicker profile={profiles.find((p) => p.path === server.path) ?? server} size={72} /><span className="dim small">Click to upload a logo.</span></div>
+          <label className="field">Name<input value={form.name} maxLength={48} onChange={set('name')} /></label>
+          <label className="choice"><input type="checkbox" checked={form.autostart} onChange={(e) => setForm((f) => ({ ...f, autostart: e.target.checked }))} />
+            <span><b>Start with Dock5</b><small>Starts this server whenever Dock5 or its service starts.</small></span></label>
+        </Card>
+        <Card title="FXServer version">
+          {builds.loading ? <Bone h={42} r={14} /> : (
+            <label className="field">Version this server runs
+              <select value={form.build} onChange={set('build')}>
+                <option value="">The one chosen in Dock5 settings</option>
+                {form.build && !builds.data?.some((b) => String(b.build) === form.build) && <option value={form.build}>{form.build}</option>}
+                {builds.data?.map((b) => <option key={b.build} value={String(b.build)}>{b.build}{b.downloaded ? ' · downloaded' : ''}</option>)}
+              </select>
+            </label>
+          )}
+          {builds.error && <p className="warning">{builds.error}</p>}
+          <p className="dim small">A version you have not used yet is downloaded when you save. Each server can run a different one.</p>
+        </Card>
+        <Card title="Ports" action={<Button variant="ghost" icon={Shuffle} onClick={() => setForm((f) => ({ ...f, port: 30200 + Math.floor(Math.random() * 800), txa_port: 40200 + Math.floor(Math.random() * 800) }))}>Random</Button>}>
+          <label className="field">Game port (players)<input type="number" min="1024" max="65535" value={form.port} onChange={set('port')} /></label>
+          <label className="field">txAdmin port<input type="number" min="1024" max="65535" value={form.txa_port} onChange={set('txa_port')} /></label>
+          <p className="dim small">After a change, update firewall rules and SSH tunnels that used the old ports.</p>
+        </Card>
+        <Card title="Limits">
+          <label className="field">Most player slots txAdmin may allow (0 for no limit)<input type="number" min="0" max="2048" value={form.max_slots} onChange={set('max_slots')} /></label>
+          <p className="dim small">The slot count itself, the hostname and everything else in the game are set in txAdmin.</p>
+          <p className="dim small path">Folder: {server.path}<br />Database: {server.db || 'none'}</p>
+        </Card>
+      </div>
+    </Page>
+  );
+}

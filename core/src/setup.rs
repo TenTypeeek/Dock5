@@ -12,7 +12,7 @@ const MARIADB_SERIES: &str = "11.4"; // long term support
 const ARTIFACTS: &str = "https://changelogs-live.fivem.net/api/changelog/versions/win32/server";
 #[cfg(unix)]
 const ARTIFACTS: &str = "https://changelogs-live.fivem.net/api/changelog/versions/linux/server";
-const FXSERVER: &str = if cfg!(windows) { "FXServer.exe" } else { "run.sh" };
+pub const FXSERVER: &str = if cfg!(windows) { "FXServer.exe" } else { "run.sh" };
 const GAME_PORTS: std::ops::Range<u16> = 30200..31000;
 const TXADMIN_PORTS: std::ops::Range<u16> = 40200..41000;
 const DB_PORTS: std::ops::Range<u16> = 33100..34000;
@@ -157,6 +157,7 @@ pub fn create_server(app: &App, name: String) -> R<()> {
         txa_port,
         data: String::new(),
         db_port,
+        ..Server::default()
     };
     let database_port = s.db_port_for(&server);
     progress(app, "Starting the database");
@@ -178,23 +179,11 @@ pub fn create_server(app: &App, name: String) -> R<()> {
     services::fx_start(app)
 }
 
-/// Gives the selected server new random game and txAdmin ports. txAdmin writes the
-/// game port into server.cfg itself the next time it starts.
-pub fn rotate_ports(app: &App) -> R<(u16, u16)> {
-    let _job = app.job.lock().unwrap();
-    let mut s = app.store.get();
-    if app.services.running(&s.server()?.key()) {
-        return Err("Stop the server before changing its ports.".into());
-    }
+pub fn random_server_ports(s: &Settings) -> R<(u16, u16)> {
     // The current ports count as claimed, so both are certain to change.
     let claimed = s.claimed_ports();
     let port = free_port(GAME_PORTS, &claimed, services::port_open)?;
-    let txa_port = free_port(TXADMIN_PORTS, &claimed, services::port_open)?;
-    let active = s.active;
-    let server = &mut s.servers[active];
-    (server.port, server.txa_port) = (port, txa_port);
-    app.store.set(s)?;
-    Ok((port, txa_port))
+    Ok((port, free_port(TXADMIN_PORTS, &claimed, services::port_open)?))
 }
 
 /// A server's folder in the servers directory, for txAdmin to keep its data in.
@@ -222,6 +211,7 @@ fn give_txadmin(app: &App, settings: &Settings, name: String, data: PathBuf) -> 
         txa_port,
         data: data.to_string_lossy().into_owned(),
         db_port: 0,
+        ..Server::default()
     })
 }
 

@@ -15,8 +15,9 @@ import Database from './pages/Database.jsx';
 import Files from './pages/Files.jsx';
 import NewServer from './pages/NewServer.jsx';
 import Settings from './pages/Settings.jsx';
+import ServerSettings from './pages/ServerSettings.jsx';
 
-const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings };
+const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings };
 const NAV = [['home', 'Home'], ['database', 'Database'], ['files', 'Files'], ['console', 'Console'], ['ai', 'AI']];
 const SAMPLES = 90;
 const REFRESH = 5000;
@@ -61,7 +62,7 @@ export default function App() {
       toast(e, true);
       return undefined;
     } finally {
-      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server|rotate_ports)/.test(command)) setPoke((n) => n + 1);
+      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server|rotate_ports|server_save)/.test(command)) setPoke((n) => n + 1);
     }
   }, [toast]);
 

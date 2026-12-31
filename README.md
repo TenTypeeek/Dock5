@@ -9,6 +9,7 @@ A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaD
 - **Files**: a file manager and editor, WinSCP, and SFTP accounts limited to chosen folders.
 - **Attack warning**: flags incoming traffic that looks like a flood. It only warns; blocking is your host's or firewall's job.
 - **Logos**: taken from the server, or upload your own.
+- **Server settings**: name, FXServer version per server, ports, slot limit and start with Dock5. Changes that need it restart the server.
 - **Connect address and ports**: shows this machine's address (or the one you set), and can give a server new random ports.
 - **AI access**: an MCP endpoint for assistants such as Claude, read-only unless you allow changes. It can also add [fivem-mcp](https://github.com/juliantsu/fivem-mcp) to a server.
 

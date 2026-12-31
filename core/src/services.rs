@@ -316,7 +316,7 @@ pub fn logs(app: &App, service: &str) -> Vec<String> {
 
 /// Environment that points txAdmin at this server's folder, ports and database.
 fn txadmin_env(s: &Settings, server: &Server) -> Vec<(&'static str, String)> {
-    vec![
+    let mut env = vec![
         ("TXHOST_DATA_PATH", server.path.clone()),
         ("TXHOST_TXA_PORT", server.txa_port.to_string()),
         ("TXHOST_FXS_PORT", server.port.to_string()),
@@ -327,7 +327,11 @@ fn txadmin_env(s: &Settings, server: &Server) -> Vec<(&'static str, String)> {
         ("TXHOST_DEFAULT_DBUSER", "root".into()),
         ("TXHOST_DEFAULT_DBPASS", s.db_password.clone()),
         ("TXHOST_DEFAULT_DBNAME", server.db.clone()),
-    ]
+    ];
+    if server.max_slots > 0 {
+        env.push(("TXHOST_MAX_SLOTS", server.max_slots.to_string()));
+    }
+    env
 }
 
 pub fn fx_start(app: &App) -> R<()> {
@@ -341,8 +345,17 @@ pub fn fx_start_for(app: &App, server: &Server) -> R<()> {
     if app.services.running(&key) {
         return Ok(());
     }
-    if !Path::new(&s.fxserver).is_file() {
-        return Err("FXServer is not set. Choose it or download it in Settings.".into());
+    let program = if server.build.is_empty() {
+        PathBuf::from(&s.fxserver)
+    } else {
+        crate::builds::exe(app, &server.build)
+    };
+    if !program.is_file() {
+        return Err(if server.build.is_empty() {
+            "FXServer is not set. Choose it or download it in Settings.".into()
+        } else {
+            format!("FXServer {} is not downloaded. Pick it again in this server's settings.", server.build)
+        });
     }
     for port in [server.port, server.txa_port] {
         if port_open(port) {
@@ -350,15 +363,34 @@ pub fn fx_start_for(app: &App, server: &Server) -> R<()> {
         }
     }
     start_database_at(app, s.db_port_for(server))?;
-    let mut cmd = hidden(&s.fxserver);
+    let mut cmd = hidden(&program);
     // Without arguments FXServer starts txAdmin, which then runs the game server.
     cmd.current_dir(&server.path).envs(txadmin_env(&s, server));
     app.services.spawn(&app.emit, &key, cmd)
 }
 
 pub fn stop_key(app: &App, key: &str) {
+    let pid = app.services.pids().into_iter().find(|(k, _)| k == key).map(|(_, pid)| pid);
+    // txAdmin runs the game server as a child, which can outlive it and keep the
+    // old ports. Note every child now, while they can still be traced to it.
+    let children = pid.map(crate::perf::descendants).unwrap_or_default();
     let _ = app.services.write(key, "quit");
     app.services.finish(key);
+    #[cfg(unix)]
+    if let Some(pid) = pid {
+        let _ = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).output();
+    }
+    crate::perf::kill_survivors(&children);
+}
+
+/// Gives a stopped server a moment to release its ports.
+pub fn wait_until_free(ports: &[u16]) {
+    for _ in 0..100 {
+        if !ports.iter().any(|p| port_open(*p)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 pub fn fx_stop(app: &App) {

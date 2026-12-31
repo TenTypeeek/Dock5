@@ -36,6 +36,7 @@ fn main() {
             });
             let core = Arc::new(App::new(dir, emit)?);
             let _ = core.sync_mcp();
+            core.autostart();
             app.manage(core);
             Ok(())
         })

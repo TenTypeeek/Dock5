@@ -149,6 +149,7 @@ fn main() {
     if let Err(error) = app.sync_mcp() {
         println!("{error}");
     }
+    app.autostart();
 
     let listen = std::env::var("DOCK5_LISTEN").unwrap_or_else(|_| "127.0.0.1:4500".into());
     let server = Server::http(&listen).unwrap_or_else(|e| panic!("cannot listen on {listen}: {e}"));
