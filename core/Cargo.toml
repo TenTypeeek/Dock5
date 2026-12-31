@@ -9,3 +9,4 @@ serde_json = "1"
 mysql = { version = "26", default-features = false, features = ["minimal-rust"] }
 ureq = { version = "3", features = ["json"] }
 sha2 = "0.10"
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk", "network"] }

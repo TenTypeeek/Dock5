@@ -11,11 +11,12 @@ use tiny_http::{Header, Method, Request, Response, Server};
 const EVENT_LIMIT: usize = 500;
 const BODY_LIMIT: u64 = 64 * 1024 * 1024;
 
-const FILES: [(&str, &str, &[u8]); 8] = [
+const FILES: [(&str, &str, &[u8]); 9] = [
     ("/", "text/html; charset=utf-8", include_bytes!("../../ui/index.html")),
     ("/styles.css", "text/css", include_bytes!("../../ui/styles.css")),
     ("/app.js", "text/javascript", include_bytes!("../../ui/app.js")),
     ("/bridge.js", "text/javascript", include_bytes!("../../ui/bridge.js")),
+    ("/performance.js", "text/javascript", include_bytes!("../../ui/performance.js")),
     ("/welcome.js", "text/javascript", include_bytes!("../../ui/welcome.js")),
     ("/fa/css/all.min.css", "text/css", include_bytes!("../../ui/fa/css/all.min.css")),
     ("/fa/webfonts/fa-solid-900.woff2", "font/woff2", include_bytes!("../../ui/fa/webfonts/fa-solid-900.woff2")),

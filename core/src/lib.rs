@@ -2,6 +2,8 @@
 
 mod database;
 mod download;
+mod manage;
+mod perf;
 mod resources;
 mod services;
 mod settings;
@@ -44,6 +46,7 @@ pub struct App {
     pub(crate) emit: Emit,
     /// Where new servers are created.
     pub(crate) servers_dir: PathBuf,
+    pub(crate) monitor: Mutex<perf::Monitor>,
     /// Held during downloads and setup, which share one scratch folder.
     pub(crate) job: Mutex<()>,
 }
@@ -61,7 +64,7 @@ impl App {
     pub fn new(dir: PathBuf, emit: Emit) -> std::io::Result<App> {
         std::fs::create_dir_all(&dir)?;
         let servers_dir = servers_dir(&dir);
-        Ok(App { store: settings::Store::load(dir), services: Default::default(), emit, servers_dir, job: Mutex::new(()) })
+        Ok(App { store: settings::Store::load(dir), services: Default::default(), emit, servers_dir, monitor: Default::default(), job: Mutex::new(()) })
     }
 
     /// The single entry point both interfaces call. Blocks until the command is done.
@@ -113,6 +116,9 @@ impl App {
             "open_txadmin" => out(txadmin::open(self)?),
             "txadmin_setup" => out(txadmin::setup(self)?),
             "servers_dir" => out(&self.servers_dir),
+            "performance" => out(perf::snapshot(self)),
+            "server_folders" => out(manage::servers(self)),
+            "delete_server" => out(manage::delete(self, arg(&a, "path")?)?),
             _ => Err(format!("Unknown command '{cmd}'.")),
         }
     }

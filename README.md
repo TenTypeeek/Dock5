@@ -9,6 +9,8 @@ A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaD
 - **Resources**: enable or disable, spot missing dependencies, import a resource's SQL, create from templates.
 - **New server**: creates a folder and database and starts txAdmin, which handles the license key and framework.
 - **Multiple servers**: each has its own folder, database and ports, and they can run at the same time.
+- **Performance**: live CPU, RAM, disk and network, plus what each running server uses.
+- **Delete servers** from Settings, listed or not. Their database is backed up first; their files are not.
 
 ## Windows desktop app
 

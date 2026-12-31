@@ -1,5 +1,6 @@
 import { invoke, listen, openDialog, web } from './bridge.js';
 import { createGuides } from './welcome.js';
+import { createPerformance } from './performance.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -520,7 +521,8 @@ async function createView() {
 
 /* ---------- Settings ---------- */
 
-function settingsView() {
+async function settingsView() {
+  const folders = (await call('server_folders')) || [];
   const form = { mariadb_bin: settings.mariadb_bin, db_port: settings.db_port, db_password: settings.db_password, fxserver: settings.fxserver };
   const download = (label, command) => action(label, async () => {
     const ok = await call(command);
@@ -531,7 +533,6 @@ function settingsView() {
     await saveSettings({ ...form, db_port: Number(form.db_port) || 3306 });
     toast('Settings saved');
   }, { className: 'primary' });
-  const server = settings.servers[settings.active];
   const card = (title, ...content) => h('section', { className: 'card form' }, h('h3', {}, title), content);
   return [
     pageHead('Settings', 'Where Dock5 finds its programs, and your list of servers.', save()),
@@ -546,32 +547,70 @@ function settingsView() {
         card('FXServer',
           path(linux ? "FXServer's run.sh" : 'FXServer.exe', form, 'fxserver', { filters: [{ name: 'FXServer', extensions: ['exe'] }] }),
           h('div', {}, download('Download or update to the recommended build', 'install_fxserver'))),
-        card('Servers',
-          h('div', { className: 'row' },
-            action('Add existing server folder', async () => {
-              const folder = await pick({ directory: true });
-              if (!folder) return;
-              const name = folder.split(/[\\/]/).filter(Boolean).pop();
-              await saveSettings({ servers: [...settings.servers, { name, path: folder }], active: settings.servers.length });
-              await refreshStatus();
-              render();
-            }),
-            server && action(`Remove "${server.name}" from list`, async () => {
-              if (!(await ask(`Remove "${server.name}" from Dock5? Its files stay on disk.`, { confirm: 'Remove' }))) return;
-              await saveSettings({ servers: settings.servers.filter((_, i) => i !== settings.active), active: 0 });
-              render();
-            }, { className: 'danger' }))))),
+      )),
+    h('section', { className: 'card form' },
+      h('div', { className: 'row' },
+        h('h3', { className: 'grow' }, 'Servers'),
+        action('Add existing server folder', async () => {
+          const folder = await pick({ directory: true });
+          if (folder) await addServer(folder);
+        })),
+      folders.length
+        ? folders.map(serverRow)
+        : h('p', { className: 'dim' }, 'No servers yet.')),
   ];
+}
+
+async function addServer(folder) {
+  const name = folder.split(/[\\/]/).filter(Boolean).pop();
+  await saveSettings({ servers: [...settings.servers, { name, path: folder }], active: settings.servers.length });
+  await refreshStatus();
+  render();
+}
+
+/** One server or leftover folder in Settings. */
+function serverRow({ name, path, listed }) {
+  const folder = path.split(/[\\/]/).filter(Boolean).pop();
+  return h('div', { className: 'server-row' },
+    h('div', { className: 'grow' },
+      h('strong', {}, name), !listed && h('span', { className: 'tag' }, 'Not listed'),
+      h('div', { className: 'dim small path' }, path)),
+    listed
+      ? action('Remove from list', async () => {
+          if (!(await ask(`Remove "${name}" from Dock5? Its files and database stay.`, { confirm: 'Remove' }))) return;
+          const index = settings.servers.findIndex((x) => x.path === path);
+          const active = settings.active > index ? settings.active - 1 : Math.min(settings.active, settings.servers.length - 2);
+          await saveSettings({ servers: settings.servers.filter((_, i) => i !== index), active: Math.max(0, active) });
+          render();
+        })
+      // Re-adding a leftover txAdmin folder is not possible without its ports, so only plain ones.
+      : action('Add to list', () => addServer(path)),
+    action('Delete', async () => {
+      const typed = await ask(
+        `Delete "${name}" permanently?\n\nThis stops it and erases the folder\n${path}\nand its database. The database is backed up first; the files are not.\n\nType ${folder} to confirm.`,
+        { input: '', confirm: 'Delete forever' });
+      if (typed === null) return;
+      if (typed.trim() !== folder) return toast('The name did not match, so nothing was deleted.', true);
+      const message = await call('delete_server', { path });
+      if (!message) return;
+      toast(message);
+      await loadSettings();
+      await refreshStatus();
+      render();
+    }, { className: 'danger' }));
 }
 
 /* ---------- Shell ---------- */
 
-const views = { dock: dockView, database: databaseView, console: consoleView, resources: resourcesView, create: createView, settings: settingsView };
+const performanceView = createPerformance({ h, icon, invoke, pageHead });
+
+const views = { performance: performanceView.view, dock: dockView, database: databaseView, console: consoleView, resources: resourcesView, create: createView, settings: settingsView };
 let renderId = 0;
 
 async function render() {
   const id = ++renderId;
   onStatus = onLog = null;
+  performanceView.stop();
   const content = await views[current]();
   // A newer navigation may have started while this one was loading.
   if (id === renderId) view.replaceChildren(...content.filter(Boolean));

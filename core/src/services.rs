@@ -42,6 +42,17 @@ pub struct Services {
 }
 
 impl Services {
+    /// Key and process id of everything still running.
+    pub fn pids(&self) -> Vec<(String, u32)> {
+        let mut procs = self.procs.lock().unwrap();
+        let mut found: Vec<(String, u32)> = procs
+            .iter_mut()
+            .filter_map(|(key, p)| matches!(p.child.try_wait(), Ok(None)).then(|| (key.clone(), p.child.id())))
+            .collect();
+        found.sort();
+        found
+    }
+
     pub fn running(&self, name: &str) -> bool {
         let mut procs = self.procs.lock().unwrap();
         match procs.get_mut(name) {
@@ -306,7 +317,7 @@ pub fn fx_start(app: &App) -> R<()> {
     app.services.spawn(&app.emit, &key, cmd)
 }
 
-fn stop_key(app: &App, key: &str) {
+pub fn stop_key(app: &App, key: &str) {
     let _ = app.services.write(key, "quit");
     app.services.finish(key);
 }
