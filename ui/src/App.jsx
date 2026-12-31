@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, ShieldAlert } from 'lucide-react';
-import { invoke, listen, onSignIn, openDialog, web } from './api.js';
+import { invoke, listen, onSignIn, openDialog, setSelected, web } from './api.js';
 import { AppContext, outcomes } from './context.js';
 import { ProgressCard, TopBar, track } from './loading.jsx';
 import Guide from './Guide.jsx';
@@ -48,6 +48,8 @@ export default function App() {
   const [poke, setPoke] = useState(0);
   const attacked = useRef(false);
   const [settings, setSettings] = useState(null);
+  const latest = useRef(settings);
+  latest.current = settings;
   const [status, setStatus] = useState({ database: {}, fxserver: {}, servers: [] });
   const [perf, setPerf] = useState(null);
   const [history, setHistory] = useState({ cpu: [], memory: [], core: [], received: [], players: [] });
@@ -86,11 +88,27 @@ export default function App() {
   /** Modal question. Resolves to null when cancelled, otherwise the input's value (or true). */
   const ask = useCallback((message, options = {}) => new Promise((resolve) => setQuestion({ message, ...options, resolve })), []);
 
+  // On the web panel each tab keeps its own server, so people do not switch it for each other.
+  const chosen = useRef(web ? sessionStorage.getItem('dock5Server') : null);
+  const choose = useCallback((path) => {
+    chosen.current = path;
+    setSelected(path);
+    if (path) sessionStorage.setItem('dock5Server', path);
+  }, []);
+  /** Settings as this tab sees them: its own server selected, or another if that one is gone. */
+  const own = useCallback((next) => {
+    if (!web) return next;
+    const found = next.servers.findIndex((s) => s.path === chosen.current);
+    const active = found >= 0 ? found : next.active;
+    choose(next.servers[active]?.path ?? '');
+    return { ...next, active };
+  }, [choose]);
+
   const reload = useCallback(async () => {
-    const next = await invoke('get_settings');
+    const next = own(await invoke('get_settings'));
     setSettings(next);
     return next;
-  }, []);
+  }, [own]);
 
   const save = useCallback(async (changes) => {
     const current = await invoke('get_settings');
@@ -134,6 +152,11 @@ export default function App() {
         if (!live) return;
         setStatus(s);
         setPerf(p);
+        if (web) {
+          // Others may have added or removed servers since.
+          const fresh = own(await invoke('get_settings'));
+          if (live) setSettings((old) => (JSON.stringify(old) === JSON.stringify(fresh) ? old : fresh));
+        }
         setHistory((h) => {
           const add = (list, v) => [...list, v].slice(-SAMPLES);
           return {
@@ -164,7 +187,7 @@ export default function App() {
     };
     tick();
     return () => { live = false; clearTimeout(timer); };
-  }, [ready, reload, toast, poke]);
+  }, [ready, reload, toast, poke, own]);
 
   const server = settings?.servers[settings.active];
 
@@ -189,14 +212,31 @@ export default function App() {
     }).catch(() => {});
   }, [server, status, guide, question]);
 
-  const selectServer = useCallback((index) => save({ active: index }), [save]);
+  const selectServer = useCallback((index) => {
+    if (!web) return save({ active: index });
+    const path = latest.current?.servers[index]?.path;
+    if (!path) return undefined;
+    choose(path);
+    setSettings((s) => ({ ...s, active: index }));
+    // Status is about the selected server, so ask again at once.
+    setPoke((n) => n + 1);
+    return undefined;
+  }, [save, choose]);
 
   const createServer = useCallback(async (name) => {
     const ok = await call('create_server', { name });
-    const s = await reload();
-    if (ok) offered.current.add(s.servers[s.active].path);
+    let s = await reload();
+    if (ok) {
+      // The new server is the one to look at, in this tab too.
+      const index = s.servers.findIndex((x) => x.name === name.trim());
+      if (web && index >= 0) {
+        choose(s.servers[index].path);
+        s = await reload();
+      }
+      offered.current.add(s.servers[s.active].path);
+    }
     return !!ok;
-  }, [call, reload]);
+  }, [call, reload, choose]);
 
   // The desktop app has the system's own dialog; the web panel browses the server.
   const pick = useCallback((options) => (web
@@ -219,8 +259,6 @@ export default function App() {
 
   // Web panel: the address follows the screen, and the screen follows the address.
   const wanted = useRef(null);
-  const latest = useRef(settings);
-  latest.current = settings;
   const follow = useCallback(() => {
     const found = parse(location.pathname, latest.current.servers);
     setBooting(!found);

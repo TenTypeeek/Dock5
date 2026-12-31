@@ -122,6 +122,22 @@ impl App {
         result
     }
 
+    /// Like `invoke`, for a caller that says which server it means.
+    pub fn invoke_for(&self, server: &str, cmd: &str, a: Value) -> R<Value> {
+        // These do not act on the selected server, so a stale choice must not block them.
+        const ANY: &[&str] = &[
+            "platform", "get_settings", "save_settings", "overview", "performance", "clean_up", "changes", "servers_dir", "server_folders",
+            "address", "fx_builds", "browse", "create_server", "add_server", "delete_server", "server_save", "db_overview", "db_drop",
+            "db_set_shared", "mcp_info", "install_mariadb", "install_fxserver",
+        ];
+        // Everything else is refused rather than run on some other server.
+        if !ANY.contains(&cmd) && !self.store.get().servers.iter().any(|s| s.path == server) {
+            return Err("That server is no longer on the list. Choose another one.".into());
+        }
+        let _picked = settings::Selected::new(server);
+        self.invoke(cmd, a)
+    }
+
     /// Starts or stops the AI endpoint to match the settings. Call it once after
     /// creating the app, and again whenever the settings change.
     pub fn sync_mcp(self: &Arc<Self>) -> R<()> {

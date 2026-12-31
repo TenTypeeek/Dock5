@@ -73,6 +73,7 @@ sudo bash linux/install.sh
 - Anyone can add a passkey (Windows Hello, phone or security key) on a domain name.
 - Forgot the owner password: delete `/var/lib/dock5/data/accounts.json`, restart `dock5`, and set up again with the key in `/var/lib/dock5/data/token`.
 - Every screen has its own address, such as `/alpha-city/database`.
+- Each browser tab keeps its own selected server, so users do not switch it for each other.
 
 - New servers live in `/opt/dock5/servers/<database name>`. Existing server folders must be owned by `dock5`.
 - Each server has random ports, shown in Dock5. Open game ports (TCP and UDP) in your firewall.

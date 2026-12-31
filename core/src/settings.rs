@@ -1,5 +1,6 @@
 use crate::{err, R};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -137,6 +138,36 @@ impl Settings {
     }
 }
 
+thread_local! {
+    /// The server the request on this thread is about, when it says so.
+    static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Makes `path` the selected server for this thread until dropped. Each browser
+/// tab picks its own server this way; the saved choice stays as it was.
+pub struct Selected(());
+
+impl Selected {
+    pub fn new(path: &str) -> Selected {
+        SELECTED.with(|s| *s.borrow_mut() = Some(path.to_string()));
+        Selected(())
+    }
+
+    fn index(settings: &Settings) -> Option<usize> {
+        SELECTED.with(|s| s.borrow().as_ref().and_then(|path| settings.servers.iter().position(|x| &x.path == path)))
+    }
+
+    fn active() -> bool {
+        SELECTED.with(|s| s.borrow().is_some())
+    }
+}
+
+impl Drop for Selected {
+    fn drop(&mut self) {
+        SELECTED.with(|s| *s.borrow_mut() = None);
+    }
+}
+
 pub struct Store {
     pub dir: PathBuf,
     data: Mutex<Settings>,
@@ -169,10 +200,19 @@ impl Store {
         if s.mariadb_bin.is_empty() {
             s.mariadb_bin = detect_mariadb(&self.dir).unwrap_or_default();
         }
+        if let Some(index) = Selected::index(&s) {
+            s.active = index;
+        }
         s
     }
 
-    pub fn set(&self, s: Settings) -> R<()> {
+    pub fn set(&self, mut s: Settings) -> R<()> {
+        // One request's selection must not become everyone's.
+        if Selected::active() {
+            let data = self.data.lock().unwrap();
+            let kept = data.servers.get(data.active).map(|x| x.path.clone());
+            s.active = s.servers.iter().position(|x| Some(&x.path) == kept.as_ref()).unwrap_or(0);
+        }
         let text = serde_json::to_string_pretty(&s).map_err(err)?;
         std::fs::write(self.dir.join("settings.json"), text).map_err(err)?;
         *self.data.lock().unwrap() = s;
@@ -207,4 +247,28 @@ fn detect_mariadb(dir: &Path) -> Option<String> {
 #[cfg(unix)]
 fn detect_mariadb(_dir: &Path) -> Option<String> {
     Path::new("/usr/sbin/mariadbd").exists().then(|| "/usr/bin".into())
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn one_request_can_pick_a_server_without_changing_the_saved_choice() {
+        let dir = std::env::temp_dir().join(format!("dock5-selection-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::load(dir.clone());
+        let server = |path: &str| Server { path: path.into(), ..Server::default() };
+        store.set(Settings { servers: vec![server("a"), server("b"), server("c")], active: 0, ..Settings::default() }).unwrap();
+        {
+            let _picked = Selected::new("c");
+            let mut s = store.get();
+            assert_eq!(s.server().unwrap().path, "c");
+            // Saving something else, even with a server removed, keeps the saved choice.
+            s.servers.remove(1);
+            store.set(s).unwrap();
+        }
+        assert_eq!(store.get().server().unwrap().path, "a");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

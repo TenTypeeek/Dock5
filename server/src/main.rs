@@ -111,6 +111,21 @@ fn caller(request: &Request) -> IpAddr {
     if peer.is_loopback() { forwarded.unwrap_or(peer) } else { peer }
 }
 
+/// Undoes the browser's `encodeURIComponent`, since headers cannot carry every path.
+fn percent_decode(text: &str) -> String {
+    let mut out = vec![];
+    let mut bytes = text.bytes();
+    while let Some(b) = bytes.next() {
+        if b != b'%' {
+            out.push(b);
+            continue;
+        }
+        let hex: String = bytes.by_ref().take(2).map(char::from).collect();
+        out.push(u8::from_str_radix(&hex, 16).unwrap_or(b'?'));
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn read_json(request: &mut Request, limit: u64) -> Option<Value> {
     let mut body = String::new();
     request.as_reader().take(limit).read_to_string(&mut body).ok()?;
@@ -185,7 +200,12 @@ fn handle(mut request: Request, panel: &Panel) {
     let Some(args) = read_json(&mut request, BODY_LIMIT) else {
         return reply(request, 400, json!({ "error": "Request is not valid JSON, or is too large." }));
     };
-    let mut result = panel.app.invoke(cmd, args);
+    // Each browser tab has its own selected server.
+    let chosen = find(&request, "X-Dock5-Server").map(percent_decode);
+    let mut result = match &chosen {
+        Some(server) => panel.app.invoke_for(server, cmd, args),
+        None => panel.app.invoke(cmd, args),
+    };
     if cmd == "save_settings" && result.is_ok() {
         result = panel.app.sync_mcp().map(|()| Value::Null);
     }
@@ -265,6 +285,11 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_server_paths() {
+        assert_eq!(percent_decode("C%3A%5Cservers%5Cm%C3%A9"), "C:\\servers\\mé");
+    }
 
     #[test]
     fn events_are_only_replayed_from_a_known_point() {

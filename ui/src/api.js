@@ -19,12 +19,16 @@ function signIn() {
   return waiting;
 }
 
+/** The server this tab is working on, sent with every request. */
+let selected = '';
+export const setSelected = (path) => { selected = path ?? ''; };
+
 async function request(path, body) {
   for (;;) {
     const response = await fetch(path, {
       method: body === undefined ? 'GET' : 'POST',
       // The server only answers requests carrying this, which other sites cannot add.
-      headers: { 'X-Dock5': '1' },
+      headers: { 'X-Dock5': '1', ...(selected && { 'X-Dock5-Server': encodeURIComponent(selected) }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (response.status === 401) {
