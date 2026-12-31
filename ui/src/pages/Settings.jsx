@@ -18,7 +18,7 @@ export default function Settings() {
       toast('Downloaded');
     }
   };
-  const addServer = (path) => save({ servers: [...settings.servers, { name: lastPart(path), path }], active: settings.servers.length });
+  const addServer = async (folder) => { if (await call('add_server', { folder })) { await reload(); folders.reload(); } };
 
   const unlist = async ({ name, path }) => {
     if (!(await ask(`Remove "${name}" from Dock5? Its files and database stay.`, { confirm: 'Remove' }))) return;
@@ -28,7 +28,7 @@ export default function Settings() {
   };
   const erase = async ({ name, path }) => {
     const folder = lastPart(path);
-    const typed = await ask(`Delete "${name}" permanently?\n\nThis stops it and erases the folder\n${path}\nand its database. The database is backed up first; the files are not.\n\nType ${folder} to confirm.`, { input: '', confirm: 'Delete forever' });
+    const typed = await ask(`Delete "${name}" permanently?\n\nThis stops it and erases the folder\n${path}\nand its database. The database is backed up first; the files are not. A folder you added yourself keeps its files and database.\n\nType ${folder} to confirm.`, { input: '', confirm: 'Delete forever' });
     if (typed === null) return;
     if (typed.trim() !== folder) return toast('The name did not match, so nothing was deleted.', true);
     const message = await call('delete_server', { path });

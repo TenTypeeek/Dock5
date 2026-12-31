@@ -1,13 +1,17 @@
 //! Everything Dock5 does, independent of how it is shown: desktop window or web panel.
 
 mod access;
+mod bridge;
 mod database;
 mod dbadmin;
 mod download;
+mod explorer;
 mod files;
 mod manage;
+mod mcp;
 mod perf;
-mod resources;
+mod ports;
+mod profile;
 mod services;
 mod settings;
 mod setup;
@@ -53,6 +57,9 @@ pub struct App {
     pub(crate) servers_dir: PathBuf,
     pub(crate) users: Arc<users::Users>,
     pub(crate) sftp: Mutex<Option<sftp::Running>>,
+    pub(crate) mcp: Mutex<Option<mcp::Running>>,
+    /// Held while a database is starting, so no instance is ever started twice.
+    pub(crate) db_starting: Mutex<()>,
     pub(crate) monitor: Mutex<perf::Monitor>,
     /// Held during downloads and setup, which share one scratch folder.
     pub(crate) job: Mutex<()>,
@@ -79,9 +86,12 @@ impl App {
             servers_dir,
             users,
             sftp: Mutex::new(None),
+            mcp: Mutex::new(None),
+            db_starting: Mutex::new(()),
             monitor: Default::default(),
             job: Mutex::new(()),
         };
+        let _ = setup::adopt_txadmin(&app);
         // People with accounts expect to connect without anyone opening the panel first.
         if !app.users.is_empty() {
             let _ = files::ensure(&app);
@@ -93,10 +103,25 @@ impl App {
     pub fn invoke(&self, cmd: &str, a: Value) -> R<Value> {
         let result = self.run(cmd, a);
         // Sent after failures too, so the progress bar never stays behind.
-        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server") {
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install") {
             (self.emit)("progress", Value::String("Done".into()));
         }
         result
+    }
+
+    /// Starts or stops the AI endpoint to match the settings. Call it once after
+    /// creating the app, and again whenever the settings change.
+    pub fn sync_mcp(self: &Arc<Self>) -> R<()> {
+        let s = self.store.get();
+        let mut running = self.mcp.lock().unwrap();
+        if !s.mcp_enabled {
+            *running = None;
+        } else if running.as_ref().is_none_or(|r| r.port != s.mcp_port) {
+            *running = None;
+            let token = mcp::secret(&self.store.dir, "mcp_token")?;
+            *running = Some(mcp::start(Arc::downgrade(self), token, s.mcp_port)?);
+        }
+        Ok(())
     }
 
     fn run(&self, cmd: &str, a: Value) -> R<Value> {
@@ -107,6 +132,7 @@ impl App {
             "save_settings" => {
                 let mut next: settings::Settings = arg(&a, "settings")?;
                 next.owned = store.get().owned;
+                next.db_shared = store.get().db_shared;
                 store.set(next)?;
                 // Accounts of servers that left the list go with them.
                 let listed = store.get().servers;
@@ -114,8 +140,27 @@ impl App {
                 out(())
             }
             "db_overview" => out(dbadmin::overview(self)?),
-            "db_drop" => out(dbadmin::drop_unused(self, arg(&a, "name")?)?),
+            "db_drop" => out(dbadmin::drop_unused(self, arg(&a, "name")?, arg(&a, "port")?)?),
+            "db_set_shared" => out(ports::set_shared(self, arg(&a, "shared")?)?),
             "clean_up" => out(dbadmin::clean_up(self)),
+            "overview" => out(profile::all(self)),
+            "upload_logo" => out(profile::upload_logo(self, &arg::<String>(&a, "data")?)?),
+            "add_server" => out(setup::add_server(self, arg(&a, "folder")?)?),
+            "fm_list" => out(explorer::list(store, &arg::<String>(&a, "path")?)?),
+            "fm_read" => out(explorer::read(store, &arg::<String>(&a, "path")?)?),
+            "fm_write" => out(explorer::write(store, &arg::<String>(&a, "path")?, &arg::<String>(&a, "text")?)?),
+            "fm_create" => out(explorer::create(store, &arg::<String>(&a, "path")?, arg(&a, "dir")?)?),
+            "fm_rename" => out(explorer::rename(store, &arg::<String>(&a, "from")?, &arg::<String>(&a, "to")?)?),
+            "fm_delete" => out(explorer::delete(store, &arg::<String>(&a, "path")?)?),
+            "fm_upload" => out(explorer::upload(store, &arg::<String>(&a, "path")?, &arg::<String>(&a, "data")?)?),
+            "fm_download" => out(explorer::download(store, &arg::<String>(&a, "path")?)?),
+            "fm_import" => out(database::import_file(&store.get().active_db(), &arg::<String>(&a, "db")?, &explorer::sql_file(store, &arg::<String>(&a, "path")?)?)?),
+            "mcp_info" => out(serde_json::json!({
+                "token": mcp::secret(&store.dir, "mcp_token")?,
+                "running": self.mcp.lock().unwrap().is_some(),
+            })),
+            "fivem_mcp_state" => out(bridge::state(self)),
+            "fivem_mcp_install" => out(bridge::install(self, arg(&a, "licenses")?)?),
             "sftp_info" => out(files::info(self)),
             "sftp_add" => out(files::add(self, arg(&a, "grants")?, arg(&a, "write")?)?),
             "sftp_reset" => out(self.users.reset(&arg::<String>(&a, "name")?)?),
@@ -123,12 +168,17 @@ impl App {
             "sftp_login" => out(files::login(self)?),
             "winscp_open" => out(files::winscp(self)?),
             "status" => out(services::status(self)),
-            "logs" => out(services::logs(self, &arg::<String>(&a, "service")?)),
+            "logs" => {
+                let mut service: String = arg(&a, "service")?;
+                if service == "database" {
+                    service = services::db_key(store.get().active_db().db_port);
+                }
+                out(services::logs(self, &service))
+            }
             "db_start" => out(services::start_database(self)?),
             "db_stop" => out(services::stop_database(self)?),
             "fx_start" => out(services::fx_start(self)?),
             "fx_stop" => out(services::fx_stop(self)),
-            "fx_command" => out(services::fx_command(self, &arg::<String>(&a, "command")?)?),
             "db_list" => out(database::db_list(store)?),
             "db_create" => out(database::db_create(store, arg(&a, "name")?)?),
             "db_tables" => out(database::db_tables(store, arg(&a, "db")?)?),
@@ -146,9 +196,6 @@ impl App {
             "db_import" => out(database::db_import(store, arg(&a, "db")?, arg(&a, "file")?)?),
             "db_import_text" => out(database::db_import_text(store, arg(&a, "db")?, arg(&a, "sql")?)?),
             "db_backup" => out(database::db_backup(store, arg(&a, "db")?)?),
-            "res_list" => out(resources::res_list(store)?),
-            "res_toggle" => out(resources::res_toggle(store, arg(&a, "name")?, arg(&a, "enabled")?)?),
-            "res_create" => out(resources::res_create(store, arg(&a, "name")?, arg(&a, "template")?)?),
             "install_mariadb" => out(setup::install_mariadb(self)?),
             "install_fxserver" => out(setup::install_fxserver(self)?),
             "create_server" => out(setup::create_server(self, arg(&a, "name")?)?),
@@ -165,10 +212,9 @@ impl App {
     /// Stops whatever this process started.
     pub fn shutdown(&self) {
         *self.sftp.lock().unwrap() = None;
+        *self.mcp.lock().unwrap() = None;
         services::fx_stop_all(self);
-        if self.services.running("database") {
-            let _ = services::stop_database(self);
-        }
+        services::stop_all_databases(self);
     }
 
 }

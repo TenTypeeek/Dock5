@@ -168,17 +168,39 @@ pub fn tool(bin: &str, names: &[&str]) -> R<PathBuf> {
         .ok_or_else(|| format!("{} not found. Set the MariaDB folder in Settings, or install MariaDB.", names[0]))
 }
 
-/// Starts Dock5's own database, creating its data folder on first use.
+/// Key of the MariaDB listening on `port`.
+pub fn db_key(port: u16) -> String {
+    format!("database:{port}")
+}
+
+/// Where the MariaDB for `port` keeps its data.
+pub fn db_folder(app: &App, port: u16) -> PathBuf {
+    if port == app.store.get().db_port {
+        app.store.dir.join("mariadb-data")
+    } else {
+        app.store.dir.join("mariadb").join(port.to_string())
+    }
+}
+
+/// Starts the selected server's database.
 pub fn start_database(app: &App) -> R<()> {
-    let s: Settings = app.store.get();
-    if port_open(s.db_port) {
+    start_database_at(app, app.store.get().active_db().db_port)
+}
+
+/// Starts Dock5's database on `port`, creating its data folder on first use.
+pub fn start_database_at(app: &App, port: u16) -> R<()> {
+    let _one_at_a_time = app.db_starting.lock().unwrap_or_else(|e| e.into_inner());
+    let s: Settings = app.store.get().on(port);
+    // Open and not ours, or ours and already past startup.
+    if port_open(port) {
         return Ok(()); // already served, by us or by an existing install
     }
     let server = tool(&s.mariadb_bin, &["mariadbd", "mysqld"])?;
-    let data = app.store.dir.join("mariadb-data");
+    let data = db_folder(app, port);
     let fresh = !data.join("mysql").exists();
     if fresh {
         let init = tool(&s.mariadb_bin, &["mariadb-install-db", "mysql_install_db"])?;
+        std::fs::create_dir_all(data.parent().unwrap_or(&app.store.dir)).map_err(err)?;
         let mut cmd = hidden(init);
         if cfg!(unix) {
             cmd.args(["--no-defaults", "--auth-root-authentication-method=normal", "--skip-test-db"]);
@@ -200,25 +222,28 @@ pub fn start_database(app: &App) -> R<()> {
     let mut cmd = hidden(server);
     cmd.arg("--no-defaults")
         .arg(format!("--datadir={}", data.display()))
-        .arg(format!("--port={}", s.db_port))
+        .arg(format!("--port={port}"))
         // Local only: the default root account has no password.
-        .arg("--bind-address=127.0.0.1");
+        .arg("--bind-address=127.0.0.1")
+        // Several of these may run at once, so each stays small.
+        .arg("--innodb-buffer-pool-size=64M");
     if cfg!(windows) {
         cmd.arg("--console");
     } else {
         // The system socket folder is not writable for an ordinary user.
         cmd.arg(format!("--socket={}", data.join("dock5.sock").display()));
     }
-    app.services.spawn(&app.emit, "database", cmd)?;
+    let key = db_key(port);
+    app.services.spawn(&app.emit, &key, cmd)?;
     for _ in 0..150 {
-        if port_open(s.db_port) {
+        if port_open(port) {
             // The Linux installer script cannot set a password itself.
             if fresh && cfg!(unix) && !s.db_password.is_empty() {
                 database::set_initial_password(&s)?;
             }
             return Ok(());
         }
-        if !app.services.running("database") {
+        if !app.services.running(&key) {
             break;
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -227,17 +252,28 @@ pub fn start_database(app: &App) -> R<()> {
 }
 
 pub fn stop_database(app: &App) -> R<()> {
-    let s = app.store.get();
-    if !app.services.running("database") {
-        return if port_open(s.db_port) {
+    stop_database_at(app, app.store.get().active_db().db_port)
+}
+
+pub fn stop_database_at(app: &App, port: u16) -> R<()> {
+    let key = db_key(port);
+    if !app.services.running(&key) {
+        return if port_open(port) {
             Err("This database was not started by Dock5, so Dock5 will not stop it.".into())
         } else {
             Ok(())
         };
     }
-    let _ = database::shutdown(&s);
-    app.services.finish("database");
+    let _ = database::shutdown(&app.store.get().on(port));
+    app.services.finish(&key);
     Ok(())
+}
+
+pub fn stop_all_databases(app: &App) {
+    let ports: Vec<u16> = app.services.pids().iter().filter_map(|(key, _)| key.strip_prefix("database:")?.parse().ok()).collect();
+    for port in ports {
+        let _ = stop_database_at(app, port);
+    }
 }
 
 #[derive(Serialize)]
@@ -249,6 +285,9 @@ pub struct State {
 #[derive(Serialize)]
 pub struct Status {
     database: State,
+    /// Log key of the selected server's database.
+    database_key: String,
+    database_port: u16,
     /// The selected server.
     fxserver: State,
     /// Whether each listed server is running, in the same order.
@@ -257,11 +296,14 @@ pub struct Status {
 
 pub fn status(app: &App) -> Status {
     let s = app.store.get();
-    let db_owned = app.services.running("database");
+    let port = s.active_db().db_port;
+    let db_owned = app.services.running(&db_key(port));
     let servers: Vec<bool> = s.servers.iter().map(|x| app.services.running(&x.key())).collect();
     let fx = servers.get(s.active).copied().unwrap_or(false);
     Status {
-        database: State { running: db_owned || port_open(s.db_port), owned: db_owned },
+        database: State { running: db_owned || port_open(port), owned: db_owned },
+        database_key: db_key(port),
+        database_port: port,
         fxserver: State { running: fx, owned: fx },
         servers,
     }
@@ -281,7 +323,7 @@ fn txadmin_env(s: &Settings, server: &Server) -> Vec<(&'static str, String)> {
         ("TXHOST_GAME_NAME", "fivem".into()),
         ("TXHOST_PROVIDER_NAME", "Dock5".into()),
         ("TXHOST_DEFAULT_DBHOST", "127.0.0.1".into()),
-        ("TXHOST_DEFAULT_DBPORT", s.db_port.to_string()),
+        ("TXHOST_DEFAULT_DBPORT", s.db_port_for(server).to_string()),
         ("TXHOST_DEFAULT_DBUSER", "root".into()),
         ("TXHOST_DEFAULT_DBPASS", s.db_password.clone()),
         ("TXHOST_DEFAULT_DBNAME", server.db.clone()),
@@ -290,7 +332,11 @@ fn txadmin_env(s: &Settings, server: &Server) -> Vec<(&'static str, String)> {
 
 pub fn fx_start(app: &App) -> R<()> {
     let s = app.store.get();
-    let server = s.server()?;
+    fx_start_for(app, s.server()?)
+}
+
+pub fn fx_start_for(app: &App, server: &Server) -> R<()> {
+    let s = app.store.get();
     let key = server.key();
     if app.services.running(&key) {
         return Ok(());
@@ -298,22 +344,15 @@ pub fn fx_start(app: &App) -> R<()> {
     if !Path::new(&s.fxserver).is_file() {
         return Err("FXServer is not set. Choose it or download it in Settings.".into());
     }
-    let mut cmd = hidden(&s.fxserver);
-    if server.txadmin {
-        for port in [server.port, server.txa_port] {
-            if port_open(port) {
-                return Err(format!("Port {port} is already in use by another program."));
-            }
+    for port in [server.port, server.txa_port] {
+        if port_open(port) {
+            return Err(format!("Port {port} is already in use by another program."));
         }
-        // Without arguments FXServer starts txAdmin, which then manages the game server.
-        cmd.current_dir(&server.path).envs(txadmin_env(&s, server));
-    } else {
-        if !Path::new(&server.path).join("server.cfg").is_file() {
-            return Err(format!("No server.cfg in {}", server.path));
-        }
-        cmd.current_dir(&server.path).args(["+exec", "server.cfg"]);
     }
-    start_database(app)?;
+    start_database_at(app, s.db_port_for(server))?;
+    let mut cmd = hidden(&s.fxserver);
+    // Without arguments FXServer starts txAdmin, which then runs the game server.
+    cmd.current_dir(&server.path).envs(txadmin_env(&s, server));
     app.services.spawn(&app.emit, &key, cmd)
 }
 
@@ -333,13 +372,4 @@ pub fn fx_stop_all(app: &App) {
     for key in keys {
         stop_key(app, &key);
     }
-}
-
-pub fn fx_command(app: &App, command: &str) -> R<()> {
-    let s = app.store.get();
-    let server = s.server()?;
-    if server.txadmin {
-        return Err("Send commands to this server from txAdmin's Live Console.".into());
-    }
-    app.services.write(&server.key(), command.trim())
 }

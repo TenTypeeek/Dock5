@@ -1,29 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, ChevronDown, CircleAlert, CircleCheck, Loader2, Moon, Plus, Settings as Cog, Sun, Trash2 } from 'lucide-react';
+import { Bell, CircleAlert, CircleCheck, LayoutGrid, Loader2, Moon, Plus, Settings as Cog, Sun, Trash2 } from 'lucide-react';
 import { invoke, listen, onSignIn, openDialog, web } from './api.js';
 import { AppContext } from './context.js';
 import { Button } from './ui.jsx';
 import Guide from './Guide.jsx';
+import { Logo } from './ServerLogo.jsx';
+import Ai from './pages/Ai.jsx';
+import Boot from './pages/Boot.jsx';
 import Console from './pages/Console.jsx';
-import Dashboard from './pages/Dashboard.jsx';
+import Home from './pages/Home.jsx';
 import Database from './pages/Database.jsx';
 import Files from './pages/Files.jsx';
 import NewServer from './pages/NewServer.jsx';
-import Resources from './pages/Resources.jsx';
 import Settings from './pages/Settings.jsx';
 
-const PAGES = { dashboard: Dashboard, database: Database, files: Files, console: Console, resources: Resources, create: NewServer, settings: Settings };
-const NAV = [['dashboard', 'Dashboard'], ['database', 'Database'], ['files', 'Files'], ['console', 'Console'], ['resources', 'Resources']];
+const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings };
+const NAV = [['home', 'Home'], ['database', 'Database'], ['files', 'Files'], ['console', 'Console'], ['ai', 'AI']];
 const SAMPLES = 90;
 
 export default function App() {
   const [ready, setReady] = useState(false);
   const [signIn, setSignIn] = useState(null);
-  const [page, setPage] = useState('dashboard');
+  const [page, setPage] = useState('home');
+  const [booting, setBooting] = useState(true);
+  const [profiles, setProfiles] = useState([]);
+  const profileRound = useRef(0);
   const [settings, setSettings] = useState(null);
   const [status, setStatus] = useState({ database: {}, fxserver: {}, servers: [] });
   const [perf, setPerf] = useState(null);
-  const [history, setHistory] = useState({ cpu: [], memory: [], received: [] });
+  const [history, setHistory] = useState({ cpu: [], memory: [], received: [], players: [] });
   const [linux, setLinux] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [progress, setProgress] = useState('');
@@ -64,6 +69,11 @@ export default function App() {
     if (await call('save_settings', { settings: { ...current, ...changes } })) await reload();
   }, [call, reload]);
 
+  const refreshProfiles = useCallback(() => invoke('overview').then(setProfiles).catch(() => {}), []);
+  useEffect(() => {
+    if (ready) refreshProfiles();
+  }, [ready, settings?.servers.length, status.servers.join(), refreshProfiles]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('dock5Theme', theme);
@@ -96,11 +106,19 @@ export default function App() {
         setHistory((h) => {
           const add = (list, v) => [...list, v].slice(-SAMPLES);
           return {
+            ...h,
             cpu: add(h.cpu, p.cpu),
             memory: add(h.memory, p.memory_total ? (p.memory_used / p.memory_total) * 100 : 0),
             received: add(h.received, p.received),
           };
         });
+        if (++profileRound.current % 3 === 0) {
+          const next = await invoke('overview');
+          if (live) {
+            setProfiles(next);
+            setHistory((h) => ({ ...h, players: [...h.players, next.reduce((n, x) => n + x.players.length, 0)].slice(-SAMPLES) }));
+          }
+        }
         // Servers whose folders were deleted elsewhere take their databases with them.
         if (round++ % 8 === 0) {
           const done = await invoke('clean_up');
@@ -148,8 +166,10 @@ export default function App() {
   const context = useMemo(() => ({
     settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer,
     go: setPage,
+    profiles,
+    refreshProfiles,
     register: () => setGuide('register'),
-  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer]);
+  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, profiles, refreshProfiles]);
 
   if (signIn) {
     return (
@@ -166,32 +186,53 @@ export default function App() {
   if (!ready) return <div className="overlay"><Loader2 className="spin" size={32} /></div>;
 
   const Current = PAGES[page];
+  const overlays = <>
+    {guide && <Guide step={guide} setStep={(step) => { setGuide(step); if (!step) refreshProfiles(); }} />}
+    {question && <Question {...question} close={(value) => { question.resolve(value); setQuestion(null); }} />}
+    {progress && <div className="progress" role="status"><Loader2 size={16} className="spin" />{progress}</div>}
+    <div className="toasts">
+      {toasts.map((t) => (
+        <div key={t.id} className={`toast ${t.error ? 'error' : ''}`} onClick={() => setToasts((all) => all.filter((x) => x.id !== t.id))}>
+          {t.error ? <CircleAlert size={17} /> : <CircleCheck size={17} />}<span>{t.message}</span>
+        </div>
+      ))}
+    </div>
+  </>;
+
+  if (booting) {
+    return (
+      <AppContext.Provider value={context}>
+        <Boot enter={() => { setPage('home'); setBooting(false); }} create={() => { setPage('create'); setBooting(false); }} />
+        {overlays}
+      </AppContext.Provider>
+    );
+  }
+
   return (
     <AppContext.Provider value={context}>
       <div className="app">
         <header className="top">
-          <button type="button" className="brand" onClick={() => setPage('dashboard')}>
+          <button type="button" className="brand" title="All servers" onClick={() => setBooting(true)}>
             <span className="logo">D5</span>
-            <span><b>Dock5</b><small>FiveM server toolbox</small></span>
+            <span><b>Dock5</b><small>All servers</small></span>
           </button>
           <nav className="pill-nav">
             {NAV.map(([id, label]) => (
               <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
                 {label}
-                {id === 'dashboard' && status.servers.some(Boolean) && <em>{status.servers.filter(Boolean).length}</em>}
               </button>
             ))}
           </nav>
           <label className="server-switch" title="Active server">
-            <span className="avatar">{(server?.name ?? '–').slice(0, 2).toUpperCase()}</span>
+            <Logo profile={profiles.find((p) => p.path === server?.path) ?? server} size={34} />
             <select value={settings.active} onChange={(e) => selectServer(Number(e.target.value))} disabled={!server}>
               {settings.servers.length ? settings.servers.map((s, i) => <option key={s.path} value={i}>{s.name}</option>) : <option>No server</option>}
             </select>
-            <ChevronDown size={15} />
           </label>
         </header>
 
         <aside className="dock">
+          <button type="button" title="All servers" aria-label="All servers" onClick={() => setBooting(true)}><LayoutGrid size={19} /></button>
           <button type="button" title="New server" aria-label="New server" aria-current={page === 'create'} onClick={() => setPage('create')}><Plus size={19} /></button>
           <button type="button" title="Settings" aria-label="Settings" aria-current={page === 'settings'} onClick={() => setPage('settings')}><Cog size={19} /></button>
           <hr />
@@ -212,16 +253,7 @@ export default function App() {
 
         <main key={page}><Current /></main>
 
-        {guide && <Guide step={guide} setStep={setGuide} />}
-        {question && <Question {...question} close={(value) => { question.resolve(value); setQuestion(null); }} />}
-        {progress && <div className="progress" role="status"><Loader2 size={16} className="spin" />{progress}</div>}
-        <div className="toasts">
-          {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.error ? 'error' : ''}`} onClick={() => setToasts((all) => all.filter((x) => x.id !== t.id))}>
-              {t.error ? <CircleAlert size={17} /> : <CircleCheck size={17} />}<span>{t.message}</span>
-            </div>
-          ))}
-        </div>
+        {overlays}
       </div>
     </AppContext.Provider>
   );

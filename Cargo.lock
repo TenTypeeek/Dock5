@@ -1049,6 +1049,7 @@ dependencies = [
 name = "dock5-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "getrandom 0.3.4",
  "mysql",
  "russh",
@@ -1057,6 +1058,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sysinfo",
+ "tiny_http",
  "tokio",
  "ureq",
 ]

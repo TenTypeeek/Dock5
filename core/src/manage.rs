@@ -63,6 +63,10 @@ fn check(target: &Path, servers_dir: &Path, listed: bool, keep: &[&Path]) -> R<P
 
 /// The database belonging to a server, unless another server uses it too.
 fn own_database(s: &Settings, server: Option<&Server>, folder: &str, inside_servers: bool) -> Option<String> {
+    // A folder the user added keeps its files, so it keeps its database too.
+    if server.is_some_and(|x| !x.data.is_empty()) {
+        return None;
+    }
     let db = match server {
         Some(x) if !x.db.is_empty() => x.db.clone(),
         // An unlisted folder Dock5 created is named after its database.
@@ -70,10 +74,11 @@ fn own_database(s: &Settings, server: Option<&Server>, folder: &str, inside_serv
         Some(x) => crate::dbadmin::databases_of(x).into_iter().next()?,
         None => return None,
     };
+    let port = server.map_or(s.db_port, |x| s.db_port_for(x));
     let shared = s
         .servers
         .iter()
-        .filter(|x| server.is_none_or(|own| own.path != x.path))
+        .filter(|x| server.is_none_or(|own| own.path != x.path) && s.db_port_for(x) == port)
         .any(|x| crate::dbadmin::databases_of(x).iter().any(|d| d.eq_ignore_ascii_case(&db)));
     let system = ["mysql", "sys", "information_schema", "performance_schema"];
     (!shared && !system.contains(&db.to_lowercase().as_str())).then_some(db)
@@ -96,11 +101,12 @@ pub fn delete(app: &App, path: String) -> R<String> {
     // Back up before anything is removed, so a failure here leaves everything in place.
     let db = own_database(&s, server.as_ref(), &folder, inside_servers);
     let mut backup = None;
+    let db_port = server.as_ref().map_or(s.db_port, |x| s.db_port_for(x));
     if let Some(db) = &db {
-        services::start_database(app)?;
-        let all: Vec<String> = database::connect(&app.store.get(), None)?.query("SHOW DATABASES").map_err(err)?;
+        services::start_database_at(app, db_port)?;
+        let all: Vec<String> = database::connect(&s.on(db_port), None)?.query("SHOW DATABASES").map_err(err)?;
         if all.iter().any(|d| d == db) {
-            backup = Some(database::db_backup(&app.store, db.clone())?);
+            backup = Some(database::backup(&s.on(db_port), &app.store.dir, db.clone())?);
         }
     }
 
@@ -118,8 +124,9 @@ pub fn delete(app: &App, path: String) -> R<String> {
     app.users.retain(|u| u.server != path)?;
     if let (Some(db), Some(_)) = (&db, &backup) {
         let sql = format!("DROP DATABASE {}", database::ident(db));
-        database::connect(&app.store.get(), None)?.query_drop(sql).map_err(err)?;
+        database::connect(&app.store.get().on(db_port), None)?.query_drop(sql).map_err(err)?;
     }
+    crate::dbadmin::retire_instance(app, db_port);
     Ok(match backup {
         Some(file) => format!("Server deleted. Its database was backed up to {file}"),
         None => "Server deleted.".into(),

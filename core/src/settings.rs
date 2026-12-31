@@ -8,6 +8,8 @@ use std::sync::Mutex;
 pub struct Owned {
     pub db: String,
     pub path: String,
+    #[serde(default)]
+    pub port: u16,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -20,6 +22,10 @@ pub struct Server {
     pub txadmin: bool,
     pub port: u16,
     pub txa_port: u16,
+    /// For a folder added by the user: where its server.cfg is. Empty for servers Dock5 made.
+    pub data: String,
+    /// This server's own database port. 0 means it uses the shared one.
+    pub db_port: u16,
 }
 
 impl Server {
@@ -31,15 +37,13 @@ impl Server {
     /// The folder with server.cfg and resources. txAdmin records where it deployed to.
     pub fn root(&self) -> R<PathBuf> {
         let base = PathBuf::from(&self.path);
-        if !self.txadmin {
-            return Ok(base);
-        }
         let recorded = std::fs::read_to_string(base.join("default").join("config.json"))
             .ok()
             .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
             .and_then(|c| c["server"]["dataPath"].as_str().map(PathBuf::from));
         recorded
             .into_iter()
+            .chain((!self.data.is_empty()).then(|| PathBuf::from(&self.data)))
             .chain(std::fs::read_dir(&base).into_iter().flatten().flatten().map(|e| e.path()))
             .find(|p| p.join("server.cfg").is_file())
             .ok_or_else(|| "This server is not set up yet. Finish the setup in txAdmin first.".into())
@@ -61,6 +65,12 @@ pub struct Settings {
     /// Whether other computers may connect to SFTP.
     pub sftp_public: bool,
     pub owned: Vec<Owned>,
+    pub mcp_enabled: bool,
+    /// Whether the AI may change things, not only read them.
+    pub mcp_write: bool,
+    pub mcp_port: u16,
+    /// One database port for every server, instead of one each.
+    pub db_shared: bool,
 }
 
 impl Default for Settings {
@@ -76,11 +86,41 @@ impl Default for Settings {
             sftp_port: 2022,
             sftp_public: false,
             owned: vec![],
+            mcp_enabled: false,
+            mcp_write: false,
+            mcp_port: 4510,
+            db_shared: false,
         }
     }
 }
 
 impl Settings {
+    pub fn db_port_for(&self, server: &Server) -> u16 {
+        if self.db_shared || server.db_port == 0 {
+            self.db_port
+        } else {
+            server.db_port
+        }
+    }
+
+    /// The same settings, talking to the database on `port`.
+    pub fn on(&self, port: u16) -> Settings {
+        Settings { db_port: port, ..self.clone() }
+    }
+
+    /// Settings for the selected server's database.
+    pub fn active_db(&self) -> Settings {
+        self.on(self.server().map_or(self.db_port, |x| self.db_port_for(x)))
+    }
+
+    /// Ports already spoken for, so new ones never collide.
+    pub fn claimed_ports(&self) -> Vec<u16> {
+        let mut ports = vec![self.db_port, self.sftp_port, self.mcp_port, 4500];
+        ports.extend(self.servers.iter().flat_map(|x| [x.port, x.txa_port, x.db_port]));
+        ports.extend(self.owned.iter().map(|o| o.port));
+        ports
+    }
+
     pub fn server(&self) -> R<&Server> {
         self.servers
             .get(self.active)
@@ -105,6 +145,14 @@ impl Store {
             Err(_) => Settings::default(),
         };
         Store { dir, data: Mutex::new(data) }
+    }
+
+    /// A copy with another server selected, so a request can work on it without
+    /// changing what the user is looking at. It is never saved.
+    pub fn for_server(&self, server: &Server) -> Store {
+        let mut s = self.get();
+        s.active = s.servers.iter().position(|x| x.path == server.path).unwrap_or(s.active);
+        Store { dir: self.dir.clone(), data: Mutex::new(s) }
     }
 
     pub fn get(&self) -> Settings {

@@ -8,12 +8,12 @@ import { Button, Card, Chip, Empty, Page, Segmented } from '../ui.jsx';
 export default function Database() {
   const { call, server, status } = useApp();
   const [tab, setTab] = useState('browse');
-  const list = useLoad(() => invoke('db_overview'), [status.database.running]);
+  const list = useLoad(() => invoke('db_overview'), [status.database.running, status.database_port]);
 
   return (
     <Page
       title="Database"
-      chip={<Chip><i className={`live ${status.database.running ? 'on' : ''}`} />{status.database.running ? 'MariaDB running' : 'MariaDB stopped'}</Chip>}
+      chip={<Chip><i className={`live ${status.database.running ? 'on' : ''}`} />{status.database.running ? 'MariaDB running' : 'MariaDB stopped'}{status.database_port ? ` · port ${status.database_port}` : ''}</Chip>}
       toolbar={<Segmented value={tab} onChange={setTab} options={[{ value: 'browse', label: 'Browser' }, { value: 'manage', label: 'Manager' }]} />}
     >
       {list.error ? (
@@ -21,52 +21,66 @@ export default function Database() {
           <Button variant="solid" icon={Play} onClick={async () => { if (await call('db_start')) list.reload(); }}>Start MariaDB</Button>
         </Empty>
       ) : !list.data ? <Card><p className="dim">Loading…</p></Card>
-        : tab === 'browse' ? <Browser databases={list.data} preferred={server?.db} reload={list.reload} />
-          : <Manager databases={list.data} reload={list.reload} />}
+        : tab === 'browse' ? <Browser databases={list.data.filter((d) => d.port === status.database_port)} preferred={server?.db} reload={list.reload} />
+          : <Manager databases={list.data} reload={list.reload} activePort={status.database_port} />}
     </Page>
   );
 }
 
-function Manager({ databases, reload }) {
-  const { call, ask, toast } = useApp();
+function Manager({ databases, reload, activePort: settings_port }) {
+  const { call, ask, toast, settings, reload: reloadSettings } = useApp();
+  const arrange = async (shared) => {
+    const message = shared
+      ? 'Put every server on one database port? Each database is backed up and copied over. Servers must be stopped.'
+      : 'Give every server its own database port? Each database is backed up and copied over. Servers must be stopped, and each MariaDB uses some extra RAM.';
+    if (!(await ask(message, { confirm: 'Move databases' }))) return;
+    if (await call('db_set_shared', { shared })) { toast('Databases moved'); await reloadSettings(); reload(); }
+  };
   const unused = databases.filter((d) => !d.server);
 
-  const remove = async (name) => {
+  const remove = async (name, port) => {
     const typed = await ask(`Delete the database "${name}"? A backup is saved first.\n\nType ${name} to confirm.`, { input: '', confirm: 'Delete' });
     if (typed === null) return;
     if (typed.trim() !== name) return toast('The name did not match, so nothing was deleted.', true);
-    const message = await call('db_drop', { name });
+    const message = await call('db_drop', { name, port });
     if (message) { toast(message); reload(); }
   };
   const removeAll = async () => {
     if (!(await ask(`Delete these ${unused.length} databases? Each is backed up first.\n\n${unused.map((d) => d.name).join('\n')}`, { confirm: 'Delete all' }))) return;
-    for (const d of unused) await call('db_drop', { name: d.name });
+    for (const d of unused) await call('db_drop', { name: d.name, port: d.port });
     toast('Unused databases deleted');
     reload();
   };
 
   return (
+    <div className="stack">
+    <Card title="Ports">
+      <label className="choice"><input type="checkbox" checked={settings.db_shared} onChange={(e) => arrange(e.target.checked)} />
+        <span><b>One database port for all servers</b><small>{settings.db_shared ? `Everything is on port ${settings.db_port}.` : 'Each server runs its own MariaDB on its own random port.'}</small></span></label>
+    </Card>
     <Card
       title="All databases"
       note="A database counts as used when a listed server points at it"
       action={unused.length > 1 && <Button variant="danger" icon={Trash2} onClick={removeAll}>Delete all unused</Button>}
     >
-      <table><thead><tr><th>Database</th><th>Used by</th><th>Tables</th><th>Size</th><th /></tr></thead><tbody>
+      <table><thead><tr><th>Database</th><th>Port</th><th>Used by</th><th>Tables</th><th>Size</th><th /></tr></thead><tbody>
         {databases.map((d) => (
-          <tr key={d.name}>
+          <tr key={`${d.port}/${d.name}`}>
             <td>{d.name}</td>
+            <td>{d.port}</td>
             <td>{d.server ? <Chip tone="good">{d.server}</Chip> : <Chip tone="warn">No server</Chip>}</td>
             <td>{d.tables}</td>
             <td>{size(d.bytes)}</td>
             <td className="right">
-              <Button variant="ghost" icon={HardDriveDownload} onClick={async () => { const f = await call('db_backup', { db: d.name }); if (f) toast(`Saved ${f}`); }}>Back up</Button>
-              {!d.server && <Button variant="danger" icon={Trash2} onClick={() => remove(d.name)}>Delete</Button>}
+              <Button variant="ghost" icon={HardDriveDownload} onClick={async () => { const f = await call('db_backup', { db: d.name }); if (f) toast(`Saved ${f}`); }} disabled={d.port !== settings_port}>Back up</Button>
+              {!d.server && <Button variant="danger" icon={Trash2} onClick={() => remove(d.name, d.port)}>Delete</Button>}
             </td>
           </tr>
         ))}
-        {!databases.length && <tr><td colSpan="5" className="dim">No databases yet.</td></tr>}
+        {!databases.length && <tr><td colSpan="6" className="dim">No databases yet.</td></tr>}
       </tbody></table>
     </Card>
+    </div>
   );
 }
 

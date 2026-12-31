@@ -20,7 +20,7 @@ export default function NewServer() {
     setBusy(true);
     const ok = await createServer(name);
     setBusy(false);
-    if (ok) { go('dashboard'); register(); }
+    if (ok) { go('home'); register(); }
   };
   return (
     <Page title="New server">

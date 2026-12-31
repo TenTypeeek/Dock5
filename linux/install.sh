@@ -55,15 +55,15 @@ cat <<DONE
 
 Dock5 is running. It only listens on this server, so reach it through SSH.
 
-1. On your own PC, run:   ssh -L 4500:127.0.0.1:4500 -L 40120:127.0.0.1:40120 -L 40121:127.0.0.1:40121 YOUR_USER@YOUR_SERVER_IP
+1. On your own PC, run:   ssh -L 4500:127.0.0.1:4500 YOUR_USER@YOUR_SERVER_IP
 2. Keep that open and go to http://localhost:4500
 3. Sign in with this token (it gives full control, keep it private):
 
    $(cat /var/lib/dock5/data/token)
 
 New servers are created in /opt/dock5/servers.
-The first uses port 30120 for players and 40120 for txAdmin, the next 30121 and 40121, and so on.
-To open txAdmin through SSH, add for example:  -L 40120:127.0.0.1:40120
+Each server gets random ports, shown in Dock5. To open its txAdmin through SSH,
+add its txAdmin port to the command:  -L PORT:127.0.0.1:PORT
 Players need the game port open (TCP and UDP). Keep txAdmin ports closed in your firewall.
 Files are reachable over SFTP on port 2022, from this server only until you allow more on the Files page.
 DONE

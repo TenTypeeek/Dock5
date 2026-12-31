@@ -58,7 +58,9 @@ pub fn add(app: &App, grants: Vec<String>, write: bool) -> R<Login> {
         return Err("Choose at least one folder or file.".into());
     }
     ensure(app)?;
-    app.users.add(&server.path, server.txadmin, clean, write)
+    let login = app.users.add(&server.path, server.txadmin, clean, write)?;
+    app.users.set_data(&server.path, &server.data);
+    Ok(login)
 }
 
 pub fn remove(app: &App, name: &str) -> R<()> {
@@ -71,6 +73,7 @@ pub fn login(app: &App) -> R<Value> {
     let root = server.root()?;
     ensure(app)?;
     let login = app.users.owner(&server.path, server.txadmin)?;
+    app.users.set_data(&server.path, &server.data);
     let folder = if root.join("resources").is_dir() { "resources/" } else { "" };
     Ok(json!({ "name": login.name, "password": login.password, "port": app.store.get().sftp_port, "folder": folder }))
 }

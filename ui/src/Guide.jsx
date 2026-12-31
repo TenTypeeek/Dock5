@@ -90,7 +90,7 @@ function Register({ close }) {
     poll();
     return () => { live = false; clearTimeout(timer); };
   }, []);
-  const leave = () => { close(); go('dashboard'); };
+  const leave = () => { close(); go('home'); };
 
   return <>
     <div className="badge"><ShieldCheck /></div>

@@ -121,7 +121,7 @@ impl russh::server::Handler for Connection {
 
     async fn subsystem_request(&mut self, id: ChannelId, name: &str, session: &mut Session) -> Result<(), Self::Error> {
         let root = self.user.as_ref().and_then(|u| {
-            GameServer { path: u.server.clone(), txadmin: u.txadmin, ..Default::default() }.root().ok()
+            GameServer { path: u.server.clone(), txadmin: u.txadmin, data: u.data.clone(), ..Default::default() }.root().ok()
         });
         match (name, root, self.user.clone(), self.channels.remove(&id)) {
             ("sftp", Some(root), Some(user), Some(channel)) => {

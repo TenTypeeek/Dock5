@@ -20,6 +20,8 @@ pub struct User {
     /// The `path` of the server this account belongs to.
     pub server: String,
     pub txadmin: bool,
+    #[serde(default)]
+    pub data: String,
     pub grants: Vec<String>,
     pub write: bool,
 }
@@ -72,6 +74,7 @@ fn account(server: &str, txadmin: bool, grants: Vec<String>, write: bool) -> R<(
         salt,
         server: server.into(),
         txadmin,
+        data: String::new(),
         grants,
         write,
     };
@@ -96,6 +99,15 @@ impl Users {
         self.data.lock().unwrap().users.iter().filter(|u| u.server == server).cloned().collect()
     }
 
+    pub fn set_data(&self, server: &str, folder: &str) {
+        let mut data = self.data.lock().unwrap();
+        let Data { users, owner } = &mut *data;
+        for user in users.iter_mut().chain(owner.values_mut().map(|(u, _, _)| u)).filter(|u| u.server == server) {
+            user.data = folder.into();
+        }
+        let _ = self.save(users);
+    }
+
     pub fn add(&self, server: &str, txadmin: bool, grants: Vec<String>, write: bool) -> R<Login> {
         let (user, password) = account(server, txadmin, grants, write)?;
         let login = Login { name: user.name.clone(), password };
@@ -114,6 +126,16 @@ impl Users {
         user.salt = salt;
         self.save(&data.users)?;
         Ok(Login { name: name.into(), password })
+    }
+
+    /// Follows a server whose entry moved to a new folder.
+    pub fn moved(&self, from: &str, to: &str) -> R<()> {
+        let mut data = self.data.lock().unwrap();
+        for user in data.users.iter_mut().filter(|u| u.server == from) {
+            user.server = to.into();
+            user.txadmin = true;
+        }
+        self.save(&data.users)
     }
 
     /// Keeps the accounts that pass, and ends owner logins that do not.

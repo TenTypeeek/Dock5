@@ -14,10 +14,14 @@ const QUERY_LIMIT: usize = 1000;
 const SYSTEM: [&str; 4] = ["information_schema", "performance_schema", "mysql", "sys"];
 
 pub fn connect(s: &Settings, db: Option<&str>) -> R<Conn> {
+    connect_as(s, "root", db)
+}
+
+pub fn connect_as(s: &Settings, user: &str, db: Option<&str>) -> R<Conn> {
     let opts = OptsBuilder::new()
         .ip_or_hostname(Some("127.0.0.1"))
         .tcp_port(s.db_port)
-        .user(Some("root"))
+        .user(Some(user))
         .pass(Some(s.db_password.clone()))
         .db_name(db)
         .prefer_socket(false);
@@ -69,7 +73,7 @@ pub struct Grid {
 }
 
 /// Runs one or more statements and returns every result set.
-fn run(conn: &mut Conn, sql: &str) -> R<Vec<Grid>> {
+pub fn run(conn: &mut Conn, sql: &str) -> R<Vec<Grid>> {
     let mut result = conn.query_iter(sql).map_err(err)?;
     let mut grids = vec![];
     while let Some(set) = result.iter() {
@@ -91,7 +95,7 @@ fn run(conn: &mut Conn, sql: &str) -> R<Vec<Grid>> {
 }
 
 pub fn db_list(store: &Store) -> R<Vec<String>> {
-    let all: Vec<String> = connect(&store.get(), None)?.query("SHOW DATABASES").map_err(err)?;
+    let all: Vec<String> = connect(&store.get().active_db(), None)?.query("SHOW DATABASES").map_err(err)?;
     Ok(all.into_iter().filter(|d| !SYSTEM.contains(&d.as_str())).collect())
 }
 
@@ -101,11 +105,11 @@ pub fn create_database(s: &Settings, name: &str) -> R<()> {
 }
 
 pub fn db_create(store: &Store, name: String) -> R<()> {
-    create_database(&store.get(), name.trim())
+    create_database(&store.get().active_db(), name.trim())
 }
 
 pub fn db_tables(store: &Store, db: String) -> R<Vec<String>> {
-    connect(&store.get(), Some(&db))?.query("SHOW TABLES").map_err(err)
+    connect(&store.get().active_db(), Some(&db))?.query("SHOW TABLES").map_err(err)
 }
 
 #[derive(Serialize)]
@@ -117,7 +121,7 @@ pub struct Table {
 }
 
 pub fn db_rows(store: &Store, db: String, table: String, page: u64) -> R<Table> {
-    let mut conn = connect(&store.get(), Some(&db))?;
+    let mut conn = connect(&store.get().active_db(), Some(&db))?;
     let keys: Vec<String> = conn
         .exec(
             "SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE \
@@ -154,18 +158,18 @@ pub fn db_update(
     let (clause, mut params) = key_clause(&key)?;
     params.insert(0, value.map(Value::from).unwrap_or(Value::NULL));
     let sql = format!("UPDATE {} SET {} = ? WHERE {clause} LIMIT 1", ident(&table), ident(&column));
-    connect(&store.get(), Some(&db))?.exec_drop(sql, params).map_err(err)
+    connect(&store.get().active_db(), Some(&db))?.exec_drop(sql, params).map_err(err)
 }
 
 pub fn db_delete(store: &Store, db: String, table: String, key: Vec<(String, String)>) -> R<()> {
     let (clause, params) = key_clause(&key)?;
     let sql = format!("DELETE FROM {} WHERE {clause} LIMIT 1", ident(&table));
-    connect(&store.get(), Some(&db))?.exec_drop(sql, params).map_err(err)
+    connect(&store.get().active_db(), Some(&db))?.exec_drop(sql, params).map_err(err)
 }
 
 pub fn db_query(store: &Store, db: String, sql: String) -> R<Vec<Grid>> {
     let db = (!db.is_empty()).then_some(db.as_str());
-    run(&mut connect(&store.get(), db)?, &sql)
+    run(&mut connect(&store.get().active_db(), db)?, &sql)
 }
 
 /// Imports through the MariaDB client, which understands DELIMITER and large dumps.
@@ -187,7 +191,7 @@ pub fn import_file(s: &Settings, db: &str, file: &Path) -> R<()> {
 }
 
 pub fn db_import(store: &Store, db: String, file: String) -> R<()> {
-    import_file(&store.get(), &db, Path::new(&file))
+    import_file(&store.get().active_db(), &db, Path::new(&file))
 }
 
 /// Imports SQL uploaded from a browser.
@@ -195,15 +199,18 @@ pub fn db_import_text(store: &Store, db: String, sql: String) -> R<()> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_nanos();
     let file = store.dir.join(format!("upload-{stamp}.sql"));
     std::fs::write(&file, sql).map_err(err)?;
-    let result = import_file(&store.get(), &db, &file);
+    let result = import_file(&store.get().active_db(), &db, &file);
     let _ = std::fs::remove_file(file);
     result
 }
 
 pub fn db_backup(store: &Store, db: String) -> R<String> {
-    let s = store.get();
+    backup(&store.get().active_db(), &store.dir, db)
+}
+
+pub fn backup(s: &Settings, data: &Path, db: String) -> R<String> {
     let dump = tool(&s.mariadb_bin, &["mariadb-dump", "mysqldump"])?;
-    let dir = store.dir.join("backups");
+    let dir = data.join("backups");
     std::fs::create_dir_all(&dir).map_err(err)?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_secs();
     let safe: String = db.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();

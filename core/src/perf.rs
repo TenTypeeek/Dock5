@@ -104,7 +104,13 @@ pub fn snapshot(app: &App) -> Snapshot {
                 .servers
                 .iter()
                 .find(|s| s.key() == key)
-                .map_or_else(|| "MariaDB".to_string(), |s| s.name.clone());
+                .map(|s| s.name.clone())
+                .or_else(|| {
+                    let port: u16 = key.strip_prefix("database:")?.parse().ok()?;
+                    let owner = settings.servers.iter().find(|s| settings.db_port_for(s) == port && port != settings.db_port);
+                    Some(owner.map_or_else(|| "MariaDB".to_string(), |s| format!("MariaDB · {}", s.name)))
+                })
+                .unwrap_or_default();
             let (cpu, memory) = tree(pid, &children)
                 .iter()
                 .filter_map(|p| m.system.process(*p))

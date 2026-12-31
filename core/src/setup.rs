@@ -1,7 +1,7 @@
 //! Installs what a server needs and prepares it for txAdmin, which does the rest.
 
 use crate::download::{extract, fetch, progress, unpack};
-use crate::settings::{Owned, Server, Store};
+use crate::settings::{Owned, Server, Settings, Store};
 use crate::{database, err, services, App, R};
 use mysql::prelude::Queryable;
 use std::fs;
@@ -13,8 +13,9 @@ const ARTIFACTS: &str = "https://changelogs-live.fivem.net/api/changelog/version
 #[cfg(unix)]
 const ARTIFACTS: &str = "https://changelogs-live.fivem.net/api/changelog/versions/linux/server";
 const FXSERVER: &str = if cfg!(windows) { "FXServer.exe" } else { "run.sh" };
-const FIRST_GAME_PORT: u16 = 30120;
-const FIRST_TXADMIN_PORT: u16 = 40120;
+const GAME_PORTS: std::ops::Range<u16> = 30200..31000;
+const TXADMIN_PORTS: std::ops::Range<u16> = 40200..41000;
+const DB_PORTS: std::ops::Range<u16> = 33100..34000;
 
 fn get_json(url: &str) -> R<serde_json::Value> {
     ureq::get(url)
@@ -107,11 +108,27 @@ pub fn slug(name: &str) -> String {
     s.trim_matches('_').chars().take(48).collect()
 }
 
-/// The first port from `first` that no listed server claims and nothing listens on.
-fn free_port(first: u16, claimed: &[u16], busy: impl Fn(u16) -> bool) -> R<u16> {
-    (first..first + 100)
+/// A random port from `range` that nothing claims and nothing listens on.
+fn free_port(range: std::ops::Range<u16>, claimed: &[u16], busy: impl Fn(u16) -> bool) -> R<u16> {
+    let size = range.end - range.start;
+    let mut bytes = [0u8; 2];
+    getrandom::fill(&mut bytes).map_err(err)?;
+    let first = u16::from_le_bytes(bytes) % size;
+    (0..size)
+        .map(|i| range.start + (first + i) % size)
         .find(|p| !claimed.contains(p) && !busy(*p))
-        .ok_or_else(|| format!("No free port from {first} upwards."))
+        .ok_or_else(|| format!("No free port between {} and {}.", range.start, range.end))
+}
+
+pub fn free_database_port(s: &Settings) -> R<u16> {
+    free_port(DB_PORTS, &s.claimed_ports(), services::port_open)
+}
+
+/// Game, txAdmin and database ports for a new server. The database port is 0 when shared.
+fn new_ports(s: &Settings) -> R<(u16, u16, u16)> {
+    let claimed = s.claimed_ports();
+    let db = if s.db_shared { 0 } else { free_port(DB_PORTS, &claimed, services::port_open)? };
+    Ok((free_port(GAME_PORTS, &claimed, services::port_open)?, free_port(TXADMIN_PORTS, &claimed, services::port_open)?, db))
 }
 
 pub fn create_server(app: &App, name: String) -> R<()> {
@@ -126,37 +143,102 @@ pub fn create_server(app: &App, name: String) -> R<()> {
     if root.exists() {
         return Err(format!("{} already exists. Pick another name.", root.display()));
     }
-    progress(app, "Starting the database");
-    services::start_database(app)?;
-    let existing: Vec<String> = database::connect(&store.get(), None)?.query("SHOW DATABASES").map_err(err)?;
-    if existing.iter().any(|d| d.eq_ignore_ascii_case(&db)) {
-        return Err(format!("A database called {db} already exists. Pick another name."));
-    }
     if !std::path::Path::new(&store.get().fxserver).is_file() {
         save_fxserver(app)?;
     }
-    progress(app, format!("Creating database {db}"));
-    database::create_database(&store.get(), &db)?;
-    fs::create_dir_all(&root).map_err(err)?;
-
     let mut s = store.get();
-    let game: Vec<u16> = s.servers.iter().map(|x| x.port).collect();
-    let admin: Vec<u16> = s.servers.iter().map(|x| x.txa_port).collect();
-    s.servers.push(Server {
+    let (port, txa_port, db_port) = new_ports(&s)?;
+    let server = Server {
         name,
         path: root.to_string_lossy().into_owned(),
-        db,
+        db: db.clone(),
         txadmin: true,
-        port: free_port(FIRST_GAME_PORT, &game, services::port_open)?,
-        txa_port: free_port(FIRST_TXADMIN_PORT, &admin, services::port_open)?,
-    });
+        port,
+        txa_port,
+        data: String::new(),
+        db_port,
+    };
+    let database_port = s.db_port_for(&server);
+    progress(app, "Starting the database");
+    services::start_database_at(app, database_port)?;
+    let existing: Vec<String> = database::connect(&s.on(database_port), None)?.query("SHOW DATABASES").map_err(err)?;
+    if existing.iter().any(|d| d.eq_ignore_ascii_case(&db)) {
+        return Err(format!("A database called {db} already exists. Pick another name."));
+    }
+    progress(app, format!("Creating database {db}"));
+    database::create_database(&s.on(database_port), &db)?;
+    fs::create_dir_all(&root).map_err(err)?;
+
+    s = store.get();
+    s.owned.push(Owned { db, path: server.path.clone(), port: db_port });
+    s.servers.push(server);
     s.active = s.servers.len() - 1;
-    let made = &s.servers[s.active];
-    let made = Owned { db: made.db.clone(), path: made.path.clone() };
-    s.owned.push(made);
     store.set(s)?;
     progress(app, "Starting txAdmin");
     services::fx_start(app)
+}
+
+/// A server's folder in the servers directory, for txAdmin to keep its data in.
+fn new_home(app: &App, name: &str) -> R<PathBuf> {
+    let slug = slug(name);
+    let base = if slug.is_empty() { "server".to_string() } else { slug };
+    let root = (1..100)
+        .map(|n| app.servers_dir.join(if n == 1 { base.clone() } else { format!("{base}_{n}") }))
+        .find(|p| !p.exists())
+        .ok_or("Too many folders with that name.")?;
+    fs::create_dir_all(&root).map_err(err)?;
+    Ok(root)
+}
+
+/// The entry for an existing folder. Its database stays where it already is, the shared one.
+fn give_txadmin(app: &App, settings: &Settings, name: String, data: PathBuf) -> R<Server> {
+    let db = fs::read_to_string(data.join("server.cfg")).ok().and_then(|c| crate::dbadmin::connection_database(&c)).unwrap_or_default();
+    let (port, txa_port, _) = new_ports(settings)?;
+    Ok(Server {
+        path: new_home(app, &name)?.to_string_lossy().into_owned(),
+        name,
+        db,
+        txadmin: true,
+        port,
+        txa_port,
+        data: data.to_string_lossy().into_owned(),
+        db_port: 0,
+    })
+}
+
+/// Lists an existing server folder. txAdmin gets its own data folder; the files stay where they are.
+pub fn add_server(app: &App, folder: String) -> R<()> {
+    let data = PathBuf::from(folder.trim());
+    if !data.join("server.cfg").is_file() {
+        return Err("That folder has no server.cfg.".into());
+    }
+    let _job = app.job.lock().unwrap();
+    let mut s = app.store.get();
+    let name = data.file_name().map_or_else(|| "Server".into(), |n| n.to_string_lossy().into_owned());
+    let server = give_txadmin(app, &s, name, data)?;
+    s.servers.push(server);
+    s.active = s.servers.len() - 1;
+    app.store.set(s)
+}
+
+/// Moves servers that older versions started without txAdmin over to it.
+pub fn adopt_txadmin(app: &App) -> R<()> {
+    let mut s = app.store.get();
+    let mut changed = false;
+    for i in 0..s.servers.len() {
+        if s.servers[i].txadmin {
+            continue;
+        }
+        let old = s.servers[i].clone();
+        s.servers[i] = give_txadmin(app, &s, old.name, PathBuf::from(&old.path))?;
+        let new_path = s.servers[i].path.clone();
+        app.users.moved(&old.path, &new_path)?;
+        changed = true;
+    }
+    if changed {
+        app.store.set(s)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -170,7 +252,10 @@ mod tests {
     }
 
     #[test]
-    fn skips_claimed_and_busy_ports() {
-        assert_eq!(free_port(30120, &[30120], |p| p == 30121), Ok(30122));
+    fn picks_free_ports_inside_the_range() {
+        for _ in 0..50 {
+            assert_eq!(free_port(100..103, &[100], |p| p == 101), Ok(102));
+        }
+        assert!(free_port(100..101, &[100], |_| false).is_err());
     }
 }

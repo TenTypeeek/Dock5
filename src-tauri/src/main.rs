@@ -8,7 +8,13 @@ use tauri::{Emitter, Manager, RunEvent, State};
 #[tauri::command]
 async fn rpc(app: State<'_, Arc<App>>, cmd: String, args: Value) -> Result<Value, String> {
     let app = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || app.invoke(&cmd, args))
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = app.invoke(&cmd, args)?;
+        if cmd == "save_settings" {
+            app.sync_mcp()?;
+        }
+        Ok(result)
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -28,7 +34,9 @@ fn main() {
             let emit = Arc::new(move |event: &str, payload: Value| {
                 let _ = window.emit(event, payload);
             });
-            app.manage(Arc::new(App::new(dir, emit)?));
+            let core = Arc::new(App::new(dir, emit)?);
+            let _ = core.sync_mcp();
+            app.manage(core);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![rpc])

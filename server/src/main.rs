@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 const EVENT_LIMIT: usize = 500;
-const BODY_LIMIT: u64 = 64 * 1024 * 1024;
+const BODY_LIMIT: u64 = 64 * 1024 * 1024; // uploads arrive as base64
 
 // The built interface; `npm run ui` regenerates it.
 const FILES: [(&str, &str, &[u8]); 4] = [
@@ -77,7 +77,7 @@ fn send(request: Request, status: u16, kind: &str, body: Vec<u8>) {
         .with_header(header("Cache-Control", "no-store"))
         .with_header(header("X-Content-Type-Options", "nosniff"))
         .with_header(header("X-Frame-Options", "DENY"))
-        .with_header(header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'"));
+        .with_header(header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"));
     let _ = request.respond(response);
 }
 
@@ -85,7 +85,7 @@ fn reply(request: Request, status: u16, value: Value) {
     send(request, status, "application/json", value.to_string().into_bytes());
 }
 
-fn handle(mut request: Request, app: &App, events: &Mutex<Events>, token: &str) {
+fn handle(mut request: Request, app: &Arc<App>, events: &Mutex<Events>, token: &str) {
     let url = request.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
 
@@ -121,7 +121,11 @@ fn handle(mut request: Request, app: &App, events: &Mutex<Events>, token: &str) 
     let Ok(args) = serde_json::from_str(&body) else {
         return reply(request, 400, json!({ "error": "Request is not valid JSON, or is too large." }));
     };
-    match app.invoke(cmd, args) {
+    let mut result = app.invoke(cmd, args);
+    if cmd == "save_settings" && result.is_ok() {
+        result = app.sync_mcp().map(|()| Value::Null);
+    }
+    match result {
         Ok(value) => reply(request, 200, value),
         Err(error) => reply(request, 400, json!({ "error": error })),
     }
@@ -142,6 +146,9 @@ fn main() {
     let emit = Arc::new(move |event: &str, payload: Value| sink.lock().unwrap().push(event, payload));
     let app = Arc::new(App::new(dir.clone(), emit).expect("cannot create the data folder"));
     let token = Arc::new(token(&dir).expect("cannot write the access token"));
+    if let Err(error) = app.sync_mcp() {
+        println!("{error}");
+    }
 
     let listen = std::env::var("DOCK5_LISTEN").unwrap_or_else(|_| "127.0.0.1:4500".into());
     let server = Server::http(&listen).unwrap_or_else(|e| panic!("cannot listen on {listen}: {e}"));

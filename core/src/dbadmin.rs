@@ -44,66 +44,117 @@ pub fn databases_of(server: &Server) -> Vec<String> {
     all
 }
 
-pub fn user_of<'a>(s: &'a Settings, db: &str) -> Option<&'a Server> {
-    s.servers.iter().find(|x| databases_of(x).iter().any(|d| d.eq_ignore_ascii_case(db)))
+/// The server using database `db` on `port`.
+pub fn user_of<'a>(s: &'a Settings, db: &str, port: u16) -> Option<&'a Server> {
+    s.servers
+        .iter()
+        .find(|x| s.db_port_for(x) == port && databases_of(x).iter().any(|d| d.eq_ignore_ascii_case(db)))
 }
 
 #[derive(Serialize)]
 pub struct Info {
     name: String,
+    port: u16,
     tables: u64,
     bytes: u64,
     /// The listed server using it, if any.
     server: Option<String>,
 }
 
+/// Every port Dock5 has a database on: the shared one, each server's own, and
+/// folders left behind by servers that are no longer listed.
+fn instances(app: &App, s: &Settings) -> Vec<u16> {
+    let mut ports: Vec<u16> = s.servers.iter().map(|x| s.db_port_for(x)).collect();
+    let shared_used = app.store.dir.join("mariadb-data").join("mysql").exists() || services::port_open(s.db_port);
+    if shared_used || ports.is_empty() {
+        ports.push(s.db_port);
+    }
+    let left = std::fs::read_dir(app.store.dir.join("mariadb")).into_iter().flatten().flatten();
+    ports.extend(left.filter_map(|e| e.file_name().to_string_lossy().parse::<u16>().ok()));
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
 pub fn overview(app: &App) -> R<Vec<Info>> {
     let s = app.store.get();
-    let rows: Vec<(String, u64, u64)> = database::connect(&s, None)?
-        .query(
-            "SELECT s.SCHEMA_NAME, COUNT(t.TABLE_NAME), \
-             CAST(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) AS UNSIGNED) \
-             FROM information_schema.SCHEMATA s \
-             LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME \
-             GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME",
-        )
-        .map_err(err)?;
-    Ok(rows
-        .into_iter()
-        .filter(|(name, ..)| !SYSTEM.contains(&name.to_lowercase().as_str()))
-        .map(|(name, tables, bytes)| {
-            let server = user_of(&s, &name).map(|x| x.name.clone());
-            Info { name, tables, bytes, server }
-        })
-        .collect())
+    let mut found = vec![];
+    let mut problem = None;
+    for port in instances(app, &s) {
+        let rows: R<Vec<(String, u64, u64)>> = services::start_database_at(app, port).and_then(|()| {
+            database::connect(&s.on(port), None)?
+                .query(
+                    "SELECT s.SCHEMA_NAME, COUNT(t.TABLE_NAME), \
+                     CAST(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) AS UNSIGNED) \
+                     FROM information_schema.SCHEMATA s \
+                     LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME \
+                     GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME",
+                )
+                .map_err(err)
+        });
+        match rows {
+            Ok(rows) => found.extend(rows.into_iter().filter(|(name, ..)| !SYSTEM.contains(&name.to_lowercase().as_str())).map(
+                |(name, tables, bytes)| {
+                    let server = user_of(&s, &name, port).map(|x| x.name.clone());
+                    Info { name, port, tables, bytes, server }
+                },
+            )),
+            Err(e) => problem = Some(e),
+        }
+    }
+    match problem {
+        Some(e) if found.is_empty() => Err(e),
+        _ => Ok(found),
+    }
 }
 
 /// Backs a database up and removes it. Returns the backup file, or None if it did not exist.
-pub fn drop_with_backup(app: &App, name: &str) -> R<Option<String>> {
+pub fn drop_with_backup(app: &App, name: &str, port: u16) -> R<Option<String>> {
     if SYSTEM.contains(&name.to_lowercase().as_str()) {
         return Err("That database belongs to MariaDB itself.".into());
     }
-    services::start_database(app)?;
-    let mut conn = database::connect(&app.store.get(), None)?;
+    services::start_database_at(app, port)?;
+    let s = app.store.get().on(port);
+    let mut conn = database::connect(&s, None)?;
     let all: Vec<String> = conn.query("SHOW DATABASES").map_err(err)?;
     if !all.iter().any(|d| d == name) {
         return Ok(None);
     }
-    let file = database::db_backup(&app.store, name.to_string())?;
+    let file = database::backup(&s, &app.store.dir, name.to_string())?;
     conn.query_drop(format!("DROP DATABASE {}", database::ident(name))).map_err(err)?;
     Ok(Some(file))
 }
 
+/// Removes a server's own MariaDB once it holds no databases and nothing is assigned to it.
+pub fn retire_instance(app: &App, port: u16) {
+    let s = app.store.get();
+    if port == s.db_port || s.servers.iter().any(|x| s.db_port_for(x) == port) {
+        return;
+    }
+    let folder = services::db_folder(app, port);
+    if !folder.is_dir() {
+        return;
+    }
+    let empty = database::connect(&s.on(port), None)
+        .and_then(|mut c| c.query::<String, _>("SHOW DATABASES").map_err(err))
+        .is_ok_and(|all| all.iter().all(|d| SYSTEM.contains(&d.to_lowercase().as_str()) || d == "test"));
+    if empty && services::stop_database_at(app, port).is_ok() {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
 /// Manual deletion from the database manager, for databases no listed server uses.
-pub fn drop_unused(app: &App, name: String) -> R<String> {
+pub fn drop_unused(app: &App, name: String, port: u16) -> R<String> {
     let _job = app.job.lock().unwrap();
-    if let Some(server) = user_of(&app.store.get(), &name) {
+    if let Some(server) = user_of(&app.store.get(), &name, port) {
         return Err(format!("{name} is used by {}. Delete that server instead.", server.name));
     }
-    let file = drop_with_backup(app, &name)?.ok_or("That database no longer exists.")?;
+    let file = drop_with_backup(app, &name, port)?.ok_or("That database no longer exists.")?;
     let mut s = app.store.get();
-    s.owned.retain(|o| !o.db.eq_ignore_ascii_case(&name));
+    let shared = s.db_port;
+    s.owned.retain(|o| !(o.db.eq_ignore_ascii_case(&name) && (if o.port == 0 { shared } else { o.port }) == port));
     app.store.set(s)?;
+    retire_instance(app, port);
     Ok(format!("Deleted {name}. Backup: {file}"))
 }
 
@@ -123,8 +174,9 @@ pub fn clean_up(app: &App) -> Vec<String> {
     // Remember which databases are Dock5's, including servers made by older versions.
     let mut learned = false;
     for x in s.servers.clone() {
-        if x.txadmin && !x.db.is_empty() && !s.owned.iter().any(|o| o.path == x.path) {
-            s.owned.push(Owned { db: x.db, path: x.path });
+        // Databases of folders the user added are theirs, not Dock5\'s.
+        if x.data.is_empty() && x.txadmin && !x.db.is_empty() && !s.owned.iter().any(|o| o.path == x.path) {
+            s.owned.push(Owned { db: x.db, path: x.path, port: x.db_port });
             learned = true;
         }
     }
@@ -142,9 +194,10 @@ pub fn clean_up(app: &App) -> Vec<String> {
         let active = s.servers.get(s.active).map(|x| x.path.clone());
         s.servers.retain(|x| x.path != o.path);
         s.active = s.servers.iter().position(|x| Some(&x.path) == active.as_ref()).unwrap_or(0);
-        let shared = user_of(&s, &o.db).is_some() || s.owned.iter().any(|other| other.path != o.path && other.db == o.db);
+        let port = if o.port == 0 || s.db_shared { s.db_port } else { o.port };
+        let shared = user_of(&s, &o.db, port).is_some() || s.owned.iter().any(|other| other.path != o.path && other.db == o.db && other.port == o.port);
         if !shared {
-            match app.store.set(s.clone()).and_then(|()| drop_with_backup(app, &o.db)) {
+            match app.store.set(s.clone()).and_then(|()| drop_with_backup(app, &o.db, port)) {
                 Ok(Some(file)) => notes.push(format!("{} was deleted, so its database was removed. Backup: {file}", o.path)),
                 Ok(None) => {}
                 // Keep the record and try again later.
@@ -155,6 +208,9 @@ pub fn clean_up(app: &App) -> Vec<String> {
             }
         }
         s.owned.retain(|x| x.path != o.path);
+        if app.store.set(s.clone()).is_ok() {
+            retire_instance(app, port);
+        }
         let _ = app.users.retain(|u| u.server != o.path);
     }
     let _ = app.store.set(s);
