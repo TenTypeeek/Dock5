@@ -122,7 +122,7 @@ main { animation: rise .35s ease both; }
 .spark .area { fill: currentColor; opacity: .1; }
 .mini-bars { display: flex; gap: 3px; height: 52px; flex: none; max-width: 120px; }
 .mini-bars span { width: 7px; display: flex; align-items: flex-end; border-radius: 99px; background: color-mix(in srgb, currentColor 14%, transparent); overflow: hidden; }
-.mini-bars i { width: 100%; border-radius: 99px; background: currentColor; opacity: .45; transition: height .4s; }
+.mini-bars i { width: 100%; border-radius: 99px; background: currentColor; opacity: .45; transition: height 1s ease, opacity 1s; }
 .mini-bars .now i { opacity: 1; }
 .ring { width: 62px; height: 62px; flex: none; }
 .ring circle { fill: none; stroke-width: 6; }
@@ -133,7 +133,7 @@ main { animation: rise .35s ease both; }
 .gauge .tick { stroke: currentColor; stroke-width: 2; opacity: .5; stroke-linecap: round; }
 .gauge path { fill: none; stroke-width: 19; stroke-linecap: round; }
 .gauge .track { stroke: #ffffff17; }
-.gauge .value { stroke: currentColor; transition: stroke-dasharray .5s; }
+.gauge .value { stroke: currentColor; }
 .gauge .knob { fill: var(--ink); stroke: currentColor; stroke-width: 4; }
 .gauge .knob-dot { fill: currentColor; }
 .gauge text { fill: currentColor; text-anchor: middle; }
@@ -146,7 +146,7 @@ main { animation: rise .35s ease both; }
 .average { border-color: var(--dim); z-index: 1; }
 .average span { position: absolute; right: 0; top: -11px; font-size: 12px; background: var(--soft); border-radius: 99px; padding: 0 8px; backdrop-filter: blur(6px); }
 .bar-slot { flex: 1; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
-.bar { position: relative; width: 100%; max-width: 30px; border-radius: 99px; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--text) 22%, transparent) 0 2px, color-mix(in srgb, var(--text) 5%, transparent) 2px 6px); transition: height .4s; }
+.bar { position: relative; width: 100%; max-width: 30px; border-radius: 99px; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--text) 22%, transparent) 0 2px, color-mix(in srgb, var(--text) 5%, transparent) 2px 6px); transition: height 1s ease; }
 .bar.future { height: 14%; background: none; border: 1px dashed var(--line); }
 .bar.now { background: linear-gradient(color-mix(in srgb, var(--text) 45%, transparent), var(--text) 60%); }
 .tooltip { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 3; display: flex; flex-direction: column; min-width: 96px; padding: 8px 12px; border-radius: 14px; background: var(--solid); color: var(--on-solid); font-size: 13.5px; white-space: nowrap; pointer-events: none; box-shadow: 0 12px 30px #0004; }
@@ -268,3 +268,10 @@ dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .command code { flex: 1; min-width: 0; font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
 .card.ink { --solid: #f4f4f2; --on-solid: #121212; --edge: #ffffff14; }
 :root[data-theme="dark"] .stats .card.ink { --solid: #121212; --on-solid: #fff; }
+
+.spark path { transition: d 1s ease; }
+.average { transition: bottom 1s ease; }
+.attack { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 19; display: flex; gap: 12px; align-items: center; width: min(620px, 92vw); padding: 14px 20px; border-radius: 22px; background: #a93027; color: #fff; box-shadow: 0 16px 50px #0006; animation: alarm 2s ease-in-out infinite; }
+.attack svg { flex: none; }
+.attack div { display: flex; flex-direction: column; }
+@keyframes alarm { 50% { box-shadow: 0 0 0 8px #a9302733, 0 16px 50px #0006; } }

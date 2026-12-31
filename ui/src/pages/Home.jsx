@@ -6,6 +6,7 @@ import { useApp } from '../context.js';
 import { Bars, MiniBars } from '../charts.jsx';
 import { size } from '../format.js';
 import { useTxAdmin } from '../Guide.jsx';
+import { Tween } from '../motion.js';
 import { LogoPicker } from '../ServerLogo.jsx';
 import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 
@@ -67,10 +68,10 @@ export default function Home() {
       </div>
 
       <div className="stats">
-        <Card title="Players" tone="paper"><div className="stat"><div><strong>{profile?.online ? profile.players.length : '–'}</strong><Chip>{profile?.online ? `of ${profile.max}` : 'offline'}</Chip></div><MiniBars data={history.players.slice(-12)} max={profile?.max || 1} /></div></Card>
-        <Card title="Resources" tone="mist"><div className="stat"><div><strong>{profile?.online ? profile.resources : '–'}</strong><Chip>loaded</Chip></div></div></Card>
-        <Card title="Server CPU" tone="stone"><div className="stat"><div><strong>{mine ? `${mine.cpu.toFixed(1)}%` : '–'}</strong><Chip>of the machine</Chip></div></div></Card>
-        <Card title="Server RAM" tone="ink"><div className="stat"><div><strong>{mine ? size(mine.memory) : '–'}</strong><Chip>in use</Chip></div></div></Card>
+        <Card title="Players" tone="paper"><div className="stat"><div><strong>{profile?.online ? <Tween value={profile.players.length} /> : '–'}</strong><Chip>{profile?.online ? `of ${profile.max}` : 'offline'}</Chip></div><MiniBars data={history.players.slice(-12)} max={profile?.max || 1} /></div></Card>
+        <Card title="Resources" tone="mist"><div className="stat"><div><strong>{profile?.online ? <Tween value={profile.resources} /> : '–'}</strong><Chip>loaded</Chip></div></div></Card>
+        <Card title="Server CPU" tone="stone"><div className="stat"><div><strong>{mine ? <Tween value={mine.cpu} format={(v) => `${v.toFixed(1)}%`} /> : '–'}</strong><Chip>of the machine</Chip></div></div></Card>
+        <Card title="Server RAM" tone="ink"><div className="stat"><div><strong>{mine ? <Tween value={mine.memory} format={size} /> : '–'}</strong><Chip>in use</Chip></div></div></Card>
       </div>
 
       <div className="split-row">

@@ -1,5 +1,6 @@
 //! How busy the machine is, and how much of that each of Dock5's programs uses.
 
+use crate::shield::{self, Attack, Shield};
 use crate::App;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -11,11 +12,13 @@ pub struct Monitor {
     system: System,
     networks: Networks,
     read_at: Instant,
+    shield: Shield,
+    attack: Option<Attack>,
 }
 
 impl Default for Monitor {
     fn default() -> Self {
-        Monitor { system: System::new(), networks: Networks::new_with_refreshed_list(), read_at: Instant::now() }
+        Monitor { system: System::new(), networks: Networks::new_with_refreshed_list(), read_at: Instant::now(), shield: Shield::default(), attack: None }
     }
 }
 
@@ -42,6 +45,8 @@ pub struct Snapshot {
     sent: u64,
     uptime: u64,
     programs: Vec<Usage>,
+    /// Set while incoming traffic looks like a flood.
+    attack: Option<Attack>,
 }
 
 /// A process and everything it started.
@@ -62,7 +67,8 @@ fn tree(root: u32, children: &HashMap<Pid, Vec<Pid>>) -> Vec<Pid> {
 
 pub fn snapshot(app: &App) -> Snapshot {
     let mut m = app.monitor.lock().unwrap();
-    let seconds = m.read_at.elapsed().as_secs_f64().max(0.2);
+    let elapsed = m.read_at.elapsed().as_secs_f64();
+    let seconds = elapsed.max(0.2);
     m.read_at = Instant::now();
     m.system.refresh_cpu_usage();
     m.system.refresh_memory();
@@ -74,6 +80,23 @@ pub fn snapshot(app: &App) -> Snapshot {
         .iter()
         .filter(|(name, _)| name.as_str() != "lo" && !name.starts_with("Loopback"))
         .fold((0, 0), |(r, s), (_, n)| (r + n.received(), s + n.transmitted()));
+
+    let packets: u64 = m
+        .networks
+        .iter()
+        .filter(|(name, _)| name.as_str() != "lo" && !name.starts_with("Loopback"))
+        .map(|(_, n)| n.packets_received())
+        .sum();
+    // Readings very close together (two open windows) are too short to judge, and
+    // Dock5's own downloads must not count as an attack.
+    if elapsed >= 2.0 && app.job.try_lock().is_ok() {
+        let sample = shield::Sample {
+            packets: packets as f64 / seconds,
+            bytes: received as f64 / seconds,
+            half_open: shield::half_open(),
+        };
+        m.attack = m.shield.read(sample);
+    }
 
     // The disk that holds the servers: the mount point that matches the most of its path.
     let disks = Disks::new_with_refreshed_list();
@@ -132,6 +155,7 @@ pub fn snapshot(app: &App) -> Snapshot {
         sent: (sent as f64 / seconds) as u64,
         uptime: System::uptime(),
         programs,
+        attack: m.attack.clone(),
     }
 }
 

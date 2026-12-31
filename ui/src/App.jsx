@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, CircleAlert, CircleCheck, LayoutGrid, Loader2, Moon, Plus, Settings as Cog, Sun, Trash2 } from 'lucide-react';
+import { Bell, CircleAlert, CircleCheck, LayoutGrid, Loader2, Moon, Plus, Settings as Cog, ShieldAlert, Sun, Trash2 } from 'lucide-react';
 import { invoke, listen, onSignIn, openDialog, web } from './api.js';
 import { AppContext } from './context.js';
 import { Button } from './ui.jsx';
@@ -17,6 +17,7 @@ import Settings from './pages/Settings.jsx';
 const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings };
 const NAV = [['home', 'Home'], ['database', 'Database'], ['files', 'Files'], ['console', 'Console'], ['ai', 'AI']];
 const SAMPLES = 90;
+const REFRESH = 5000;
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -24,7 +25,9 @@ export default function App() {
   const [page, setPage] = useState('home');
   const [booting, setBooting] = useState(true);
   const [profiles, setProfiles] = useState([]);
-  const profileRound = useRef(0);
+  // Bumped after an action, so its result shows without waiting for the next round.
+  const [poke, setPoke] = useState(0);
+  const attacked = useRef(false);
   const [settings, setSettings] = useState(null);
   const [status, setStatus] = useState({ database: {}, fxserver: {}, servers: [] });
   const [perf, setPerf] = useState(null);
@@ -52,6 +55,8 @@ export default function App() {
     } catch (e) {
       toast(e, true);
       return undefined;
+    } finally {
+      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server)/.test(command)) setPoke((n) => n + 1);
     }
   }, [toast]);
 
@@ -112,13 +117,10 @@ export default function App() {
             received: add(h.received, p.received),
           };
         });
-        if (++profileRound.current % 3 === 0) {
-          const next = await invoke('overview');
-          if (live) {
-            setProfiles(next);
-            setHistory((h) => ({ ...h, players: [...h.players, next.reduce((n, x) => n + x.players.length, 0)].slice(-SAMPLES) }));
-          }
-        }
+        const next = await invoke('overview');
+        if (!live) return;
+        setProfiles(next);
+        setHistory((h) => ({ ...h, players: [...h.players, next.reduce((n, x) => n + x.players.length, 0)].slice(-SAMPLES) }));
         // Servers whose folders were deleted elsewhere take their databases with them.
         if (round++ % 8 === 0) {
           const done = await invoke('clean_up');
@@ -131,13 +133,23 @@ export default function App() {
       } catch {
         // Unreachable for a moment; the next round tries again.
       }
-      if (live) timer = setTimeout(tick, 2000);
+      if (live) timer = setTimeout(tick, REFRESH);
     };
     tick();
     return () => { live = false; clearTimeout(timer); };
-  }, [ready, reload, toast]);
+  }, [ready, reload, toast, poke]);
 
   const server = settings?.servers[settings.active];
+
+  // Announce an attack once, and again only after it has stopped and returned.
+  useEffect(() => {
+    if (perf?.attack && !attacked.current) {
+      const note = `Possible DDoS attack at ${new Date().toLocaleTimeString()}: ${perf.attack.reason}.`;
+      toast(note, true);
+      setNotes((n) => [note, ...n]);
+    }
+    attacked.current = !!perf?.attack;
+  }, [perf, toast]);
 
   // Offer registration once when an unregistered txAdmin server starts.
   useEffect(() => {
@@ -187,6 +199,12 @@ export default function App() {
 
   const Current = PAGES[page];
   const overlays = <>
+    {perf?.attack && (
+      <div className="attack" role="alert">
+        <ShieldAlert size={22} />
+        <div><b>Possible DDoS attack</b><span>{perf.attack.reason}. Contact your hosting provider or turn on their DDoS protection.</span></div>
+      </div>
+    )}
     {guide && <Guide step={guide} setStep={(step) => { setGuide(step); if (!step) refreshProfiles(); }} />}
     {question && <Question {...question} close={(value) => { question.resolve(value); setQuestion(null); }} />}
     {progress && <div className="progress" role="status"><Loader2 size={16} className="spin" />{progress}</div>}

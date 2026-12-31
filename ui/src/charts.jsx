@@ -1,5 +1,6 @@
 // Single-series charts drawn in the text colour of the card they sit on.
 import { useState } from 'react';
+import { useTween } from './motion.js';
 
 /** Recent values as a line with a soft area under it. */
 export function Spark({ data, max }) {
@@ -24,7 +25,8 @@ export function MiniBars({ data, max }) {
   );
 }
 
-export function Ring({ value }) {
+export function Ring({ value: target }) {
+  const value = useTween(target);
   const r = 22;
   const length = 2 * Math.PI * r;
   return (
@@ -37,7 +39,8 @@ export function Ring({ value }) {
 }
 
 /** The half-circle dial with tick marks. */
-export function Gauge({ value, caption }) {
+export function Gauge({ value: target, caption }) {
+  const value = useTween(target);
   const share = Math.max(0, Math.min(100, value)) / 100;
   const at = (fraction, radius) => {
     const angle = Math.PI * (1 - fraction);
@@ -83,7 +86,7 @@ export function Bars({ data, slots = 24, format, label }) {
                   <div className={`tooltip ${i > slots * 0.7 ? 'left' : ''}`}>
                     <b>{label}</b>
                     <span>{format(v)}</span>
-                    <span className="dim">{i === padded.length - 1 ? 'now' : `${(padded.length - 1 - i) * 2} s ago`}</span>
+                    <span className="dim">{i === padded.length - 1 ? 'now' : `${(padded.length - 1 - i) * 5} s ago`}</span>
                   </div>
                 )}
               </div>

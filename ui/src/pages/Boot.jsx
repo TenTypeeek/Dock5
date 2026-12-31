@@ -4,6 +4,7 @@ import { ArrowRight, Play, Plus, Square, Users } from 'lucide-react';
 import { useApp } from '../context.js';
 import { percent, size } from '../format.js';
 import { Logo } from '../ServerLogo.jsx';
+import { Tween } from '../motion.js';
 import { Button, Chip } from '../ui.jsx';
 
 export default function Boot({ enter, create }) {
@@ -33,8 +34,8 @@ export default function Boot({ enter, create }) {
         <span className="logo big">D5</span>
         <div className="grow"><h1>Choose a server</h1><p className="dim">{settings.servers.length} servers, {running} running, {players} players online</p></div>
         {perf && <>
-          <Chip>CPU {perf.cpu.toFixed(0)}%</Chip>
-          <Chip>RAM {percent(perf.memory_used, perf.memory_total).toFixed(0)}%</Chip>
+          <Chip>CPU <Tween value={perf.cpu} />%</Chip>
+          <Chip>RAM <Tween value={percent(perf.memory_used, perf.memory_total)} />%</Chip>
           <Chip>{size(perf.disk_total - perf.disk_used)} free</Chip>
         </>}
       </header>

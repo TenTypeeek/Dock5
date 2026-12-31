@@ -14,6 +14,7 @@ mod ports;
 mod profile;
 mod services;
 mod settings;
+mod shield;
 mod setup;
 mod sftp;
 mod txadmin;

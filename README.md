@@ -7,6 +7,7 @@ A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaD
 - **Multiple servers**: each gets random game, txAdmin and database ports. Databases can also be merged onto one port.
 - **Database**: browse, edit, query, import and back up. The manager deletes unused databases.
 - **Files**: a file manager and editor, WinSCP, and SFTP accounts limited to chosen folders.
+- **Attack warning**: flags incoming traffic that looks like a flood. It only warns; blocking is your host's or firewall's job.
 - **Logos**: taken from the server, or upload your own.
 - **AI access**: an MCP endpoint for assistants such as Claude, read-only unless you allow changes. It can also add [fivem-mcp](https://github.com/juliantsu/fivem-mcp) to a server.
 
