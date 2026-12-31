@@ -3,10 +3,40 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
 pub struct Server {
     pub name: String,
+    /// txAdmin servers: the folder holding txAdmin's data. Otherwise: the folder with server.cfg.
     pub path: String,
+    pub db: String,
+    pub txadmin: bool,
+    pub port: u16,
+    pub txa_port: u16,
+}
+
+impl Server {
+    /// Key of this server's process and log.
+    pub fn key(&self) -> String {
+        format!("fx:{}", self.path)
+    }
+
+    /// The folder with server.cfg and resources. txAdmin records where it deployed to.
+    pub fn root(&self) -> R<PathBuf> {
+        let base = PathBuf::from(&self.path);
+        if !self.txadmin {
+            return Ok(base);
+        }
+        let recorded = std::fs::read_to_string(base.join("default").join("config.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|c| c["server"]["dataPath"].as_str().map(PathBuf::from));
+        recorded
+            .into_iter()
+            .chain(std::fs::read_dir(&base).into_iter().flatten().flatten().map(|e| e.path()))
+            .find(|p| p.join("server.cfg").is_file())
+            .ok_or_else(|| "This server is not set up yet. Finish the setup in txAdmin first.".into())
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -22,10 +22,27 @@ pub fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
+/// `servers` next to the program, like an installed app; `DOCK5_SERVERS` overrides it.
+/// Builds inside a Cargo `target` folder use the data folder, which `cargo clean` leaves alone.
+fn servers_dir(data: &std::path::Path) -> PathBuf {
+    if let Some(dir) = std::env::var_os("DOCK5_SERVERS") {
+        return dir.into();
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(PathBuf::from))
+        .filter(|dir| !dir.components().any(|c| c.as_os_str() == "target"))
+        .map(|dir| dir.join("servers"))
+        .filter(|dir| std::fs::create_dir_all(dir).is_ok())
+        .unwrap_or_else(|| data.join("servers"))
+}
+
 pub struct App {
     pub(crate) store: settings::Store,
     pub(crate) services: services::Services,
     pub(crate) emit: Emit,
+    /// Where new servers are created.
+    pub(crate) servers_dir: PathBuf,
     /// Held during downloads and setup, which share one scratch folder.
     pub(crate) job: Mutex<()>,
 }
@@ -42,7 +59,8 @@ fn out<T: serde::Serialize>(value: T) -> R<Value> {
 impl App {
     pub fn new(dir: PathBuf, emit: Emit) -> std::io::Result<App> {
         std::fs::create_dir_all(&dir)?;
-        Ok(App { store: settings::Store::load(dir), services: Default::default(), emit, job: Mutex::new(()) })
+        let servers_dir = servers_dir(&dir);
+        Ok(App { store: settings::Store::load(dir), services: Default::default(), emit, servers_dir, job: Mutex::new(()) })
     }
 
     /// The single entry point both interfaces call. Blocks until the command is done.
@@ -90,14 +108,16 @@ impl App {
             "res_create" => out(resources::res_create(store, arg(&a, "name")?, arg(&a, "template")?)?),
             "install_mariadb" => out(setup::install_mariadb(self)?),
             "install_fxserver" => out(setup::install_fxserver(self)?),
-            "create_server" => out(setup::create_server(self, arg(&a, "new")?)?),
+            "create_server" => out(setup::create_server(self, arg(&a, "name")?)?),
+            "open_txadmin" => out(services::open_txadmin(self)?),
+            "servers_dir" => out(&self.servers_dir),
             _ => Err(format!("Unknown command '{cmd}'.")),
         }
     }
 
     /// Stops whatever this process started.
     pub fn shutdown(&self) {
-        services::fx_stop(self);
+        services::fx_stop_all(self);
         if self.services.running("database") {
             let _ = services::stop_database(self);
         }

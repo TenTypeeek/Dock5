@@ -24,8 +24,9 @@ CARGO_PROFILE_RELEASE_LTO=false cargo build --release -p dock5-server --manifest
 if ! id dock5 >/dev/null 2>&1; then
   useradd --system --create-home --home-dir /var/lib/dock5 --shell /usr/sbin/nologin dock5
 fi
-install -d -o dock5 -g dock5 -m 750 /var/lib/dock5 /var/lib/dock5/data /var/lib/dock5/servers
+install -d -o dock5 -g dock5 -m 750 /var/lib/dock5 /var/lib/dock5/data
 install -d /opt/dock5
+install -d -o dock5 -g dock5 -m 750 /opt/dock5/servers
 
 # Ubuntu confines MariaDB with AppArmor. Let it use Dock5's data folder, and nothing more.
 if [[ -f /etc/apparmor.d/mariadbd ]]; then
@@ -54,12 +55,14 @@ cat <<DONE
 
 Dock5 is running. It only listens on this server, so reach it through SSH.
 
-1. On your own PC, run:   ssh -L 4500:127.0.0.1:4500 YOUR_USER@YOUR_SERVER_IP
+1. On your own PC, run:   ssh -L 4500:127.0.0.1:4500 -L 40120:127.0.0.1:40120 -L 40121:127.0.0.1:40121 YOUR_USER@YOUR_SERVER_IP
 2. Keep that open and go to http://localhost:4500
 3. Sign in with this token (it gives full control, keep it private):
 
    $(cat /var/lib/dock5/data/token)
 
-Create new servers inside /var/lib/dock5/servers.
-Players also need port 30120 (TCP and UDP) open in your firewall.
+New servers are created in /opt/dock5/servers.
+The first uses port 30120 for players and 40120 for txAdmin, the next 30121 and 40121, and so on.
+To open txAdmin through SSH, add for example:  -L 40120:127.0.0.1:40120
+Players need the game port open (TCP and UDP). Keep txAdmin ports closed in your firewall.
 DONE

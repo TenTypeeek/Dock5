@@ -104,3 +104,8 @@ dialog button:not(.primary) { background: none; border: 2px solid #4a4a4a; }
 .service .row { flex-wrap: nowrap; }
 .service .state { min-width: 0; }
 .service button { padding-inline: 18px; }
+.servers { display: flex; flex-direction: column; gap: 6px; }
+.servers button { display: flex; gap: 12px; align-items: center; text-align: left; }
+.servers button[aria-current] { box-shadow: inset 3px 0 var(--red); }
+.state.on { color: var(--red-soft); }
+.home-main > * { flex: none; }

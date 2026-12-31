@@ -176,8 +176,8 @@ fn valid_name(name: &str) -> bool {
 }
 
 pub fn res_list(store: &Store) -> R<Vec<Resource>> {
-    let s = store.get();
-    let root = Path::new(&s.server()?.path);
+    let root = store.get().server()?.root()?;
+    let root = root.as_path();
     if !root.join("resources").is_dir() {
         return Err(format!("No resources folder in {}", root.display()));
     }
@@ -185,8 +185,8 @@ pub fn res_list(store: &Store) -> R<Vec<Resource>> {
 }
 
 pub fn res_toggle(store: &Store, name: String, enabled: bool) -> R<()> {
-    let s = store.get();
-    let root = Path::new(&s.server()?.path);
+    let root = store.get().server()?.root()?;
+    let root = root.as_path();
     let file = root.join("server.cfg");
     let cfg = std::fs::read_to_string(&file).map_err(|e| format!("Could not read server.cfg: {e}"))?;
     if !enabled {
@@ -204,9 +204,9 @@ pub fn res_create(store: &Store, name: String, template: String) -> R<String> {
     if !valid_name(&name) {
         return Err("Use letters, numbers, - and _ only.".into());
     }
-    let s = store.get();
-    let root = Path::new(&s.server()?.path).join("resources");
-    if scan(Path::new(&s.server()?.path)).iter().any(|r| r.name == name) {
+    let server = store.get().server()?.root()?;
+    let root = server.join("resources");
+    if scan(&server).iter().any(|r| r.name == name) {
         return Err(format!("A resource called {name} already exists."));
     }
     let dir = root.join("[local]").join(&name);

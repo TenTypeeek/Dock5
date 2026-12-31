@@ -119,7 +119,16 @@ async function dockView() {
     return { el, update };
   };
   const db = service('database', 'MariaDB', `127.0.0.1:${settings.db_port}`, 'db_start', 'db_stop');
-  const fx = service('fxserver', 'FXServer', 'Game server', 'fx_start', 'fx_stop');
+  const fx = service('fxserver', server?.txadmin ? 'txAdmin and FXServer' : 'FXServer',
+    server?.txadmin ? `Game port ${server.port}, txAdmin port ${server.txa_port}` : 'Game server', 'fx_start', 'fx_stop');
+  const dots = settings.servers.map(() => h('span', { className: 'state' }));
+  const list = settings.servers.length > 1 && h('section', { className: 'card servers' },
+    h('h3', {}, 'Your servers'),
+    settings.servers.map((x, i) => h('button', {
+      type: 'button',
+      ...(i === settings.active ? { 'aria-current': 'true' } : {}),
+      onclick: async () => { await selectServer(i); },
+    }, h('span', { className: 'grow' }, x.name), h('span', { className: 'dim' }, x.txadmin ? `port ${x.port}` : ''), dots[i])));
 
   const tile = (title, note, view, className = '') => h('button', { type: 'button', className: `tile ${className}`, onclick: () => show(view) },
     h('span', { className: 'row' }, h('h3', { className: 'grow' }, title), h('span', {}, '↗')),
@@ -130,15 +139,23 @@ async function dockView() {
     feed.append(h('div', {}, line));
     if (feed.childElementCount > 40) feed.firstChild.remove();
   };
-  (await invoke('logs', { service: 'fxserver' })).slice(-40).forEach(add);
+  (await invoke('logs', { service: logKey() })).slice(-40).forEach(add);
   if (!feed.childElementCount) feed.append(h('p', { className: 'dim' }, 'Server output shows up here once FXServer starts.'));
   onLog = ({ service: from, line }) => {
-    if (from !== 'fxserver') return;
+    if (from !== logKey()) return;
     feed.querySelector('p')?.remove();
     add(line);
   };
 
-  onStatus = () => { db.update(); fx.update(); };
+  onStatus = () => {
+    db.update();
+    fx.update();
+    dots.forEach((dot, i) => {
+      const up = !!status.servers?.[i];
+      dot.textContent = up ? '● Running' : 'Stopped';
+      dot.classList.toggle('on', up);
+    });
+  };
   onStatus();
   return [h('div', { className: 'home' },
     h('div', { className: 'home-main' },
@@ -146,12 +163,14 @@ async function dockView() {
         h('div', { className: 'avatar' }, (server?.name ?? 'D').slice(0, 1).toUpperCase()),
         h('div', { className: 'grow' },
           h('h1', {}, server ? server.name : 'Welcome to Dock5'),
-          h('p', { className: 'dim' }, server ? server.path : 'Create a server, or add an existing folder in Settings.'))),
+          h('p', { className: 'dim' }, server ? server.path : 'Create a server, or add an existing folder in Settings.')),
+        server?.txadmin && action('Open txAdmin', openTxAdmin, { className: 'primary' })),
       h('div', { className: 'cards' }, db.el, fx.el),
+      list,
       h('div', { className: 'cards three' },
         tile('Database', 'Tables, queries and backups', 'database', 'accent'),
         tile('Resources', 'Enable, check and create', 'resources'),
-        tile('Create a server', 'Qbox, QBCore or ESX', 'create'))),
+        tile('Create a server', 'Set up with txAdmin', 'create'))),
     h('aside', { className: 'card' }, h('h3', {}, 'Server feed'), feed))];
 }
 
@@ -278,14 +297,29 @@ async function databaseView() {
 /* ---------- Console ---------- */
 
 let consoleService = 'fxserver';
+/** Log key of the selected server. */
+const logKey = () => `fx:${settings.servers[settings.active]?.path}`;
+const openTxAdmin = () => web
+  // Reached through the same SSH tunnel or address as this panel.
+  ? window.open(`http://${location.hostname}:${settings.servers[settings.active].txa_port}`, '_blank', 'noopener')
+  : call('open_txadmin');
+
+async function selectServer(index) {
+  await saveSettings({ active: index });
+  Object.assign(database, { db: settings.servers[index]?.db || database.db, table: '', page: 0 });
+  await refreshStatus();
+  render();
+}
 const history = [];
 
 async function consoleView() {
   const log = h('div', { className: 'log', role: 'log' });
-  const lines = await invoke('logs', { service: consoleService });
+  const source = () => (consoleService === 'fxserver' ? logKey() : consoleService);
+  const managed = !!settings.servers[settings.active]?.txadmin;
+  const lines = await invoke('logs', { service: source() });
   log.append(...lines.map((l) => h('div', {}, l)));
   onLog = ({ service, line }) => {
-    if (service !== consoleService) return;
+    if (service !== source()) return;
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.append(h('div', {}, line));
     if (log.childElementCount > 1500) log.firstChild.remove();
@@ -318,7 +352,9 @@ async function consoleView() {
       tab('fxserver', 'FXServer'), tab('database', 'MariaDB'),
       action('Restart server', async () => { await call('fx_stop'); await call('fx_start'); await refreshStatus(); })),
     log,
-    consoleService === 'fxserver' && h('div', { className: 'row' }, input),
+    consoleService === 'fxserver' && (managed
+      ? h('div', { className: 'row' }, h('span', { className: 'dim grow' }, 'txAdmin runs this server. Type commands in its Live Console.'), action('Open txAdmin', openTxAdmin))
+      : h('div', { className: 'row' }, input)),
   ];
 }
 
@@ -328,7 +364,7 @@ let resourceFilter = '';
 
 async function resourcesView() {
   const list = await call('res_list');
-  if (!list) return [h('h1', {}, 'Resources'), h('p', { className: 'dim' }, 'Select a server with a resources folder.')];
+  if (!list) return [h('h1', {}, 'Resources'), h('p', { className: 'dim' }, 'Select a server with resources. A new server needs its txAdmin setup finished first.')];
   const body = h('tbody');
   const databases = async () => (await call('db_list')) || [];
 
@@ -354,7 +390,7 @@ async function resourcesView() {
       title: r.missing.includes(d) ? 'Not found in resources' : '',
     }, r.missing.includes(d) ? `${d} missing` : d))),
     h('td', {}, r.sql.map((file) => action(file.split(/[\\/]/).pop(), () => importSql(file), { title: `Import ${file}` }))),
-    h('td', {}, action('Restart', async () => {
+    h('td', {}, !settings.servers[settings.active]?.txadmin && action('Restart', async () => {
       // 'ensure' restarts a running resource and starts a stopped one.
       if (await call('fx_command', { command: 'refresh' })) await call('fx_command', { command: `ensure ${r.name}` });
     }, { disabled: !status.fxserver.running })));
@@ -392,7 +428,8 @@ async function resourcesView() {
 
 /* ---------- New server ---------- */
 
-const draft = { name: '', folder: '', framework: 'qbox', license: '', port: '30120' };
+const draft = { name: '' };
+let creating = false;
 
 const text = (label, object, key, props = {}) =>
   h('label', {}, label, h('input', { value: object[key], ...props, oninput: (e) => { object[key] = e.target.value; } }));
@@ -406,27 +443,26 @@ function path(label, object, key, options) {
   })));
 }
 
-let creating = false;
-
-function createView() {
+async function createView() {
+  const folder = await invoke('servers_dir');
   return [
     h('h1', {}, 'New server'),
-    h('p', { className: 'dim' }, 'Creates the folder, database and server.cfg, and downloads the base resources, oxmysql and the framework core from their GitHub repositories. You add the rest of your resources afterwards.'),
+    h('p', { className: 'dim' }, 'Dock5 creates a folder and database, downloads FXServer if needed and starts txAdmin. In txAdmin you then enter your license key and pick a framework.'),
     h('div', { className: 'form' },
       text('Server name', draft, 'name', { placeholder: 'My Roleplay' }),
-      path('Create it inside', draft, 'folder', { directory: true }),
-      h('label', {}, 'Framework', h('select', { onchange: (e) => { draft.framework = e.target.value; } },
-        [['qbox', 'Qbox (qbx_core + ox_lib)'], ['qbcore', 'QBCore (qb-core)'], ['esx', 'ESX (esx_core)'], ['none', 'None']]
-          .map(([value, label]) => h('option', { value, selected: draft.framework === value }, label)))),
-      text('License key (from portal.cfx.re)', draft, 'license', { type: 'password' }),
-      text('Port', draft, 'port', { type: 'number', min: 1, max: 65535 }),
+      h('p', { className: 'dim mono' }, `Created inside ${folder}`),
       h('div', {}, action('Create server', async () => {
         creating = true;
-        const ok = await call('create_server', { new: { ...draft, port: Number(draft.port) || 30120 } });
+        const ok = await call('create_server', { name: draft.name });
         creating = false;
-        $('progress').hidden = true;
         await loadSettings();
-        if (ok) { toast('Server created'); draft.name = ''; show('dock'); }
+        if (ok) {
+          draft.name = '';
+          database.db = settings.servers[settings.active].db;
+          await refreshStatus();
+          toast('txAdmin is starting. Its setup PIN is in the server feed.');
+          show('dock');
+        }
       }, { className: 'primary', disabled: creating }))),
   ];
 }
@@ -463,6 +499,7 @@ function settingsView() {
           if (!folder) return;
           const name = folder.split(/[\\/]/).filter(Boolean).pop();
           await saveSettings({ servers: [...settings.servers, { name, path: folder }], active: settings.servers.length });
+          await refreshStatus();
           render();
         }),
         server && action(`Remove "${server.name}" from list`, async () => {
@@ -498,10 +535,7 @@ function show(name) {
 document.querySelector('header').addEventListener('click', (e) => {
   if (e.target.dataset.view) show(e.target.dataset.view);
 });
-$('active').addEventListener('change', async (e) => {
-  await saveSettings({ active: Number(e.target.value) || 0 });
-  render();
-});
+$('active').addEventListener('change', (e) => selectServer(Number(e.target.value) || 0));
 
 listen('log', (e) => onLog?.(e.payload));
 listen('progress', (e) => {
@@ -510,8 +544,6 @@ listen('progress', (e) => {
 });
 
 linux = (await invoke('platform')) === 'linux';
-// The installer's folder for servers; the service cannot write to most other places.
-if (linux) draft.folder = '/var/lib/dock5/servers';
 await loadSettings();
 await refreshStatus();
 show('dock');

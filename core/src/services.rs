@@ -1,4 +1,4 @@
-use crate::settings::Settings;
+use crate::settings::{Server, Settings};
 use crate::{database, err, App, Emit, R};
 use serde::Serialize;
 use serde_json::json;
@@ -37,8 +37,8 @@ struct Proc {
 
 #[derive(Default)]
 pub struct Services {
-    procs: Mutex<HashMap<&'static str, Proc>>,
-    logs: Arc<Mutex<HashMap<&'static str, VecDeque<String>>>>,
+    procs: Mutex<HashMap<String, Proc>>,
+    logs: Arc<Mutex<HashMap<String, VecDeque<String>>>>,
 }
 
 impl Services {
@@ -50,7 +50,7 @@ impl Services {
         }
     }
 
-    fn spawn(&self, emit: &Emit, name: &'static str, mut cmd: Command) -> R<()> {
+    fn spawn(&self, emit: &Emit, name: &str, mut cmd: Command) -> R<()> {
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -64,6 +64,7 @@ impl Services {
         for stream in streams.into_iter().flatten() {
             let emit = emit.clone();
             let logs = self.logs.clone();
+            let name = name.to_string();
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stream);
                 let mut buf = vec![];
@@ -72,7 +73,7 @@ impl Services {
                     let line = clean(&String::from_utf8_lossy(&buf));
                     buf.clear();
                     let mut all = logs.lock().unwrap();
-                    let q = all.entry(name).or_default();
+                    let q = all.entry(name.clone()).or_default();
                     q.push_back(line.clone());
                     if q.len() > LOG_LIMIT {
                         q.pop_front();
@@ -83,7 +84,7 @@ impl Services {
             });
         }
         let stdin = child.stdin.take();
-        self.procs.lock().unwrap().insert(name, Proc { child, stdin });
+        self.procs.lock().unwrap().insert(name.to_string(), Proc { child, stdin });
         Ok(())
     }
 
@@ -98,6 +99,9 @@ impl Services {
         }
         #[cfg(unix)]
         let _ = Command::new("kill").args(["-KILL", "--", &format!("-{}", p.child.id())]).status();
+        // txAdmin runs the game server as a child process, so take the whole tree.
+        #[cfg(windows)]
+        let _ = hidden("taskkill").args(["/T", "/F", "/PID", &p.child.id().to_string()]).output();
         let _ = p.child.kill();
         let _ = p.child.wait();
     }
@@ -234,15 +238,21 @@ pub struct State {
 #[derive(Serialize)]
 pub struct Status {
     database: State,
+    /// The selected server.
     fxserver: State,
+    /// Whether each listed server is running, in the same order.
+    servers: Vec<bool>,
 }
 
 pub fn status(app: &App) -> Status {
+    let s = app.store.get();
     let db_owned = app.services.running("database");
-    let fx = app.services.running("fxserver");
+    let servers: Vec<bool> = s.servers.iter().map(|x| app.services.running(&x.key())).collect();
+    let fx = servers.get(s.active).copied().unwrap_or(false);
     Status {
-        database: State { running: db_owned || port_open(app.store.get().db_port), owned: db_owned },
+        database: State { running: db_owned || port_open(s.db_port), owned: db_owned },
         fxserver: State { running: fx, owned: fx },
+        servers,
     }
 }
 
@@ -251,29 +261,82 @@ pub fn logs(app: &App, service: &str) -> Vec<String> {
     all.get(service).map(|q| q.iter().cloned().collect()).unwrap_or_default()
 }
 
+/// Environment that points txAdmin at this server's folder, ports and database.
+fn txadmin_env(s: &Settings, server: &Server) -> Vec<(&'static str, String)> {
+    vec![
+        ("TXHOST_DATA_PATH", server.path.clone()),
+        ("TXHOST_TXA_PORT", server.txa_port.to_string()),
+        ("TXHOST_FXS_PORT", server.port.to_string()),
+        ("TXHOST_GAME_NAME", "fivem".into()),
+        ("TXHOST_PROVIDER_NAME", "Dock5".into()),
+        ("TXHOST_DEFAULT_DBHOST", "127.0.0.1".into()),
+        ("TXHOST_DEFAULT_DBPORT", s.db_port.to_string()),
+        ("TXHOST_DEFAULT_DBUSER", "root".into()),
+        ("TXHOST_DEFAULT_DBPASS", s.db_password.clone()),
+        ("TXHOST_DEFAULT_DBNAME", server.db.clone()),
+    ]
+}
+
 pub fn fx_start(app: &App) -> R<()> {
-    if app.services.running("fxserver") {
-        return Ok(());
-    }
     let s = app.store.get();
     let server = s.server()?;
+    let key = server.key();
+    if app.services.running(&key) {
+        return Ok(());
+    }
     if !Path::new(&s.fxserver).is_file() {
         return Err("FXServer is not set. Choose it or download it in Settings.".into());
     }
-    if !Path::new(&server.path).join("server.cfg").is_file() {
-        return Err(format!("No server.cfg in {}", server.path));
+    let mut cmd = hidden(&s.fxserver);
+    if server.txadmin {
+        for port in [server.port, server.txa_port] {
+            if port_open(port) {
+                return Err(format!("Port {port} is already in use by another program."));
+            }
+        }
+        // Without arguments FXServer starts txAdmin, which then manages the game server.
+        cmd.current_dir(&server.path).envs(txadmin_env(&s, server));
+    } else {
+        if !Path::new(&server.path).join("server.cfg").is_file() {
+            return Err(format!("No server.cfg in {}", server.path));
+        }
+        cmd.current_dir(&server.path).args(["+exec", "server.cfg"]);
     }
     start_database(app)?;
-    let mut cmd = hidden(&s.fxserver);
-    cmd.current_dir(&server.path).args(["+exec", "server.cfg"]);
-    app.services.spawn(&app.emit, "fxserver", cmd)
+    app.services.spawn(&app.emit, &key, cmd)
+}
+
+fn stop_key(app: &App, key: &str) {
+    let _ = app.services.write(key, "quit");
+    app.services.finish(key);
 }
 
 pub fn fx_stop(app: &App) {
-    let _ = app.services.write("fxserver", "quit");
-    app.services.finish("fxserver");
+    if let Ok(server) = app.store.get().server() {
+        stop_key(app, &server.key());
+    }
+}
+
+pub fn fx_stop_all(app: &App) {
+    let keys: Vec<String> = app.services.procs.lock().unwrap().keys().filter(|k| k.starts_with("fx:")).cloned().collect();
+    for key in keys {
+        stop_key(app, &key);
+    }
 }
 
 pub fn fx_command(app: &App, command: &str) -> R<()> {
-    app.services.write("fxserver", command.trim())
+    let s = app.store.get();
+    let server = s.server()?;
+    if server.txadmin {
+        return Err("Send commands to this server from txAdmin's Live Console.".into());
+    }
+    app.services.write(&server.key(), command.trim())
+}
+
+/// Opens the selected server's txAdmin page in the default browser (desktop app).
+pub fn open_txadmin(app: &App) -> R<()> {
+    let port = app.store.get().server()?.txa_port;
+    let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    Command::new(program).arg(format!("http://127.0.0.1:{port}")).spawn().map_err(err)?;
+    Ok(())
 }

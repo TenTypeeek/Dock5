@@ -6,7 +6,8 @@ A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaD
 - **Database**: browse and edit tables, run queries, import `.sql` files, back up.
 - **Console**: live FXServer and MariaDB output, send server commands.
 - **Resources**: enable or disable, spot missing dependencies, import a resource's SQL, create from templates.
-- **New server**: folder, database, `server.cfg`, base resources, oxmysql and Qbox, QBCore or ESX core.
+- **New server**: creates a folder and database and starts txAdmin, which handles the license key and framework.
+- **Multiple servers**: each has its own folder, database and ports, and they can run at the same time.
 
 ## Windows desktop app
 
@@ -43,12 +44,13 @@ sudo bash linux/install.sh
 The panel listens on 127.0.0.1 only. Open an SSH tunnel from your PC, then visit http://localhost:4500 and sign in with the token the installer prints:
 
 ```powershell
-ssh -L 4500:127.0.0.1:4500 YOUR_USER@YOUR_SERVER_IP
+ssh -L 4500:127.0.0.1:4500 -L 40120:127.0.0.1:40120 -L 40121:127.0.0.1:40121 YOUR_USER@YOUR_SERVER_IP
 ```
 
 - Anyone with the token controls everything the `dock5` user can. It is stored in `/var/lib/dock5/data/token`.
 - Do not expose the port to the internet without HTTPS in front of it.
-- Put servers in `/var/lib/dock5/servers`, owned by `dock5`.
+- New servers live in `/opt/dock5/servers/<database name>`. Existing server folders must be owned by `dock5`.
+- Ports count up per server: players 30120, 30121, ... and txAdmin 40120, 40121, ... Keep the txAdmin ports closed in your firewall and use the SSH tunnel.
 - Dock5 runs its own database on port 3307, next to Ubuntu's MariaDB service on 3306.
 - Logs: `journalctl -u dock5`.
 
@@ -58,4 +60,4 @@ ssh -L 4500:127.0.0.1:4500 YOUR_USER@YOUR_SERVER_IP
   A database it starts has its own data folder, listens on 127.0.0.1 only, and has no root password unless you set one before first start.
 - If something already listens on the database port, Dock5 connects to it and will not stop it.
 - On Windows, data lives in `%LOCALAPPDATA%\dev.dock5.app` (settings, database, backups, downloads). The database password is stored there in plain text.
-- The framework options install the core only, not a full roleplay server.
+- New servers live in `servers` next to the Dock5 program. Builds run from `target` use the data folder instead.
