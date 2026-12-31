@@ -56,7 +56,7 @@ export default function App() {
       toast(e, true);
       return undefined;
     } finally {
-      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server)/.test(command)) setPoke((n) => n + 1);
+      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server|rotate_ports)/.test(command)) setPoke((n) => n + 1);
     }
   }, [toast]);
 

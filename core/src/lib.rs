@@ -1,6 +1,7 @@
 //! Everything Dock5 does, independent of how it is shown: desktop window or web panel.
 
 mod access;
+mod address;
 mod bridge;
 mod database;
 mod dbadmin;
@@ -132,6 +133,10 @@ impl App {
             "get_settings" => out(store.get()),
             "save_settings" => {
                 let mut next: settings::Settings = arg(&a, "settings")?;
+                next.public_address = next.public_address.trim().to_string();
+                if !address::valid(&next.public_address) {
+                    return Err("Enter just an IP address or domain, without http:// or a port.".into());
+                }
                 next.owned = store.get().owned;
                 next.db_shared = store.get().db_shared;
                 store.set(next)?;
@@ -146,6 +151,7 @@ impl App {
             "clean_up" => out(dbadmin::clean_up(self)),
             "overview" => out(profile::all(self)),
             "upload_logo" => out(profile::upload_logo(self, &arg::<String>(&a, "data")?)?),
+            "rotate_ports" => out(setup::rotate_ports(self)?),
             "add_server" => out(setup::add_server(self, arg(&a, "folder")?)?),
             "fm_list" => out(explorer::list(store, &arg::<String>(&a, "path")?)?),
             "fm_read" => out(explorer::read(store, &arg::<String>(&a, "path")?)?),
@@ -162,6 +168,7 @@ impl App {
             })),
             "fivem_mcp_state" => out(bridge::state(self)),
             "fivem_mcp_install" => out(bridge::install(self, arg(&a, "licenses")?)?),
+            "address" => out(address::get(&store.get())),
             "sftp_info" => out(files::info(self)),
             "sftp_add" => out(files::add(self, arg(&a, "grants")?, arg(&a, "write")?)?),
             "sftp_reset" => out(self.users.reset(&arg::<String>(&a, "name")?)?),

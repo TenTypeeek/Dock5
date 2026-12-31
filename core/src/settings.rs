@@ -71,6 +71,8 @@ pub struct Settings {
     pub mcp_port: u16,
     /// One database port for every server, instead of one each.
     pub db_shared: bool,
+    /// Address players connect to. Empty means the detected one.
+    pub public_address: String,
 }
 
 impl Default for Settings {
@@ -90,6 +92,7 @@ impl Default for Settings {
             mcp_write: false,
             mcp_port: 4510,
             db_shared: false,
+            public_address: String::new(),
         }
     }
 }

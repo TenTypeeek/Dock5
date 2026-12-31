@@ -18,7 +18,10 @@ export default function Access() {
   const [picked, setPicked] = useState(['resources']);
   const [extra, setExtra] = useState('');
   const [write, setWrite] = useState(true);
-  const host = web ? location.hostname : '127.0.0.1';
+  const found = useLoad(() => invoke('address'), []);
+  // Your own WinSCP goes the way this page did (maybe an SSH tunnel). Other people need the machine's address.
+  const own = web ? location.hostname : '127.0.0.1';
+  const host = info.data?.public ? found.data?.address ?? own : own;
 
     const { port = 2022, users = [], problem } = info.data ?? {};
 
@@ -27,7 +30,7 @@ export default function Access() {
     const login = await call('sftp_login');
     if (!login) return undefined;
     // The link type WinSCP registers on the computer running this browser.
-    location.href = `winscp-sftp://${login.name}:${login.password}@${host}:${login.port}/${login.folder}`;
+    location.href = `winscp-sftp://${login.name}:${login.password}@${own}:${login.port}/${login.folder}`;
     toast('Opening WinSCP. If nothing happens, install WinSCP on this computer.');
     return undefined;
   };

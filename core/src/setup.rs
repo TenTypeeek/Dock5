@@ -178,6 +178,25 @@ pub fn create_server(app: &App, name: String) -> R<()> {
     services::fx_start(app)
 }
 
+/// Gives the selected server new random game and txAdmin ports. txAdmin writes the
+/// game port into server.cfg itself the next time it starts.
+pub fn rotate_ports(app: &App) -> R<(u16, u16)> {
+    let _job = app.job.lock().unwrap();
+    let mut s = app.store.get();
+    if app.services.running(&s.server()?.key()) {
+        return Err("Stop the server before changing its ports.".into());
+    }
+    // The current ports count as claimed, so both are certain to change.
+    let claimed = s.claimed_ports();
+    let port = free_port(GAME_PORTS, &claimed, services::port_open)?;
+    let txa_port = free_port(TXADMIN_PORTS, &claimed, services::port_open)?;
+    let active = s.active;
+    let server = &mut s.servers[active];
+    (server.port, server.txa_port) = (port, txa_port);
+    app.store.set(s)?;
+    Ok((port, txa_port))
+}
+
 /// A server's folder in the servers directory, for txAdmin to keep its data in.
 fn new_home(app: &App, name: &str) -> R<PathBuf> {
     let slug = slug(name);

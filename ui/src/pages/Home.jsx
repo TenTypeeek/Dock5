@@ -1,8 +1,8 @@
 // The selected server's own page.
 import { useEffect, useState } from 'react';
-import { Copy, ExternalLink, FolderOpen, Database as DatabaseIcon, Play, ShieldCheck, Square } from 'lucide-react';
-import { invoke, listen, web } from '../api.js';
-import { useApp } from '../context.js';
+import { Copy, ExternalLink, FolderOpen, Database as DatabaseIcon, Play, Shuffle, ShieldCheck, Square } from 'lucide-react';
+import { invoke, listen } from '../api.js';
+import { useApp, useLoad } from '../context.js';
 import { Bars, MiniBars } from '../charts.jsx';
 import { size } from '../format.js';
 import { useTxAdmin } from '../Guide.jsx';
@@ -11,13 +11,15 @@ import { LogoPicker } from '../ServerLogo.jsx';
 import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 
 export default function Home() {
-  const { server, profiles, status, perf, history, call, toast, go, register, refreshProfiles } = useApp();
+  const { server, profiles, status, perf, history, call, ask, toast, reload, go, register, refreshProfiles } = useApp();
   const openTx = useTxAdmin();
   const [setup, setSetup] = useState(null);
   const [feed, setFeed] = useState([]);
   const key = `fx:${server?.path}`;
   const profile = profiles.find((p) => p.path === server?.path);
   const running = !!status.fxserver.running;
+  const { settings } = useApp();
+  const found = useLoad(() => invoke('address'), [settings.public_address]);
 
   useEffect(() => {
     invoke('txadmin_setup').then(setSetup).catch(() => setSetup(null));
@@ -34,11 +36,23 @@ export default function Home() {
   }
 
   const mine = perf?.programs.find((p) => p.name === server.name);
-  const address = `${web ? location.hostname : '127.0.0.1'}:${server.port}`;
+  const address = `${found.data?.address ?? '…'}:${server.port}`;
   const copy = async () => {
     try { await navigator.clipboard.writeText(`connect ${address}`); toast('Copied. Paste it into the F8 console.'); } catch { toast(`connect ${address}`); }
   };
   const unregistered = running && setup && !setup.registered;
+  const rotate = async () => {
+    const restart = running ? ' It is restarted, and players are disconnected.' : '';
+    if (!(await ask(`Give ${server.name} new random game and txAdmin ports?${restart} The connect address changes, and any firewall rule or SSH tunnel for the old ports has to be updated.`, { confirm: 'New ports' }))) return;
+    if (running && !(await call('fx_stop'))) return;
+    const ports = await call('rotate_ports');
+    if (ports) {
+      await reload();
+      toast(`New ports: game ${ports[0]}, txAdmin ${ports[1]}`);
+    }
+    if (running) await call('fx_start');
+    refreshProfiles();
+  };
   const toggle = async () => { await call(running ? 'fx_stop' : 'fx_start'); refreshProfiles(); };
 
   return (
@@ -63,6 +77,7 @@ export default function Home() {
 
       <div className="row actions">
         <Button icon={Copy} onClick={copy}>connect {address}</Button>
+        <Button icon={Shuffle} onClick={rotate}>New ports</Button>
         <Button icon={FolderOpen} onClick={() => go('files')}>Files</Button>
         <Button icon={DatabaseIcon} onClick={() => go('database')}>Database {server.db && `· ${server.db}`}</Button>
       </div>

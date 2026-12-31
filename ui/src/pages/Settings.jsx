@@ -7,8 +7,9 @@ import { Button, Card, Chip, Page } from '../ui.jsx';
 
 export default function Settings() {
   const { settings, linux, call, ask, toast, reload, save, pick } = useApp();
-  const [form, setForm] = useState(() => ({ mariadb_bin: settings.mariadb_bin, db_port: settings.db_port, db_password: settings.db_password, fxserver: settings.fxserver }));
+  const [form, setForm] = useState(() => ({ public_address: settings.public_address, mariadb_bin: settings.mariadb_bin, db_port: settings.db_port, db_password: settings.db_password, fxserver: settings.fxserver }));
   const folders = useLoad(() => invoke('server_folders'), [settings.servers.length]);
+  const found = useLoad(() => invoke('address'), []);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const browse = async (key, options) => { const chosen = await pick(options); if (chosen) setForm((f) => ({ ...f, [key]: chosen })); };
   const download = async (command) => {
@@ -40,6 +41,11 @@ export default function Settings() {
       await save({ ...form, db_port: Number(form.db_port) || 3306 });
       toast('Settings saved');
     }}>Save changes</Button></>}>
+      <Card title="Connecting">
+        <label className="field">Public IP or domain of this machine
+          <input value={form.public_address} onChange={set('public_address')} placeholder={found.data ? `Detected: ${found.data.detected}` : ''} /></label>
+        <p className="dim small">Used in the connect command and in the details you give SFTP users. Fill it in if players are outside your network, or if the machine is behind a router or a virtual machine's NAT.</p>
+      </Card>
       <div className="split-row even">
         <Card title="MariaDB">
           <label className="field">{linux ? 'Folder with the MariaDB tools' : 'Folder with mariadbd.exe'}
