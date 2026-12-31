@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Installs or updates the Dock5 web panel on Ubuntu 24.04 or newer.
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Run this with sudo: sudo bash linux/install.sh" >&2
+  exit 1
+fi
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+apt-get update
+apt-get install -y build-essential curl unzip xz-utils mariadb-server mariadb-client
+
+if ! command -v cargo >/dev/null; then
+  apt-get install -y rustup
+fi
+if command -v rustup >/dev/null; then
+  rustup default stable
+fi
+
+# Without link-time optimisation the build also fits on a small VPS.
+CARGO_PROFILE_RELEASE_LTO=false cargo build --release -p dock5-server --manifest-path "$repo/Cargo.toml"
+
+if ! id dock5 >/dev/null 2>&1; then
+  useradd --system --create-home --home-dir /var/lib/dock5 --shell /usr/sbin/nologin dock5
+fi
+install -d -o dock5 -g dock5 -m 750 /var/lib/dock5 /var/lib/dock5/data /var/lib/dock5/servers
+install -d /opt/dock5
+systemctl stop dock5 2>/dev/null || true
+install -m 755 "$repo/target/release/dock5-server" /opt/dock5/dock5-server
+install -m 644 "$repo/linux/dock5.service" /etc/systemd/system/dock5.service
+systemctl daemon-reload
+systemctl enable --now dock5
+
+for _ in $(seq 30); do
+  [[ -s /var/lib/dock5/data/token ]] && break
+  sleep 1
+done
+if [[ ! -s /var/lib/dock5/data/token ]]; then
+  echo "Dock5 did not start. See: journalctl -u dock5" >&2
+  exit 1
+fi
+
+cat <<DONE
+
+Dock5 is running. It only listens on this server, so reach it through SSH.
+
+1. On your own PC, run:   ssh -L 4500:127.0.0.1:4500 YOUR_USER@YOUR_SERVER_IP
+2. Keep that open and go to http://localhost:4500
+3. Sign in with this token (it gives full control, keep it private):
+
+   $(cat /var/lib/dock5/data/token)
+
+Create new servers inside /var/lib/dock5/servers.
+Players also need port 30120 (TCP and UDP) open in your firewall.
+DONE

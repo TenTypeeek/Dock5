@@ -1,0 +1,21 @@
+[Unit]
+Description=Dock5 FiveM server panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=dock5
+Group=dock5
+Environment=DOCK5_DATA=/var/lib/dock5/data
+Environment=DOCK5_LISTEN=127.0.0.1:4500
+WorkingDirectory=/var/lib/dock5
+ExecStart=/opt/dock5/dock5-server
+# Dock5 stops FXServer and MariaDB itself; systemd only steps in if that takes too long.
+KillMode=mixed
+TimeoutStopSec=60
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

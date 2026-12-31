@@ -1,0 +1,12 @@
+[package]
+name = "dock5-server"
+version = "0.1.0"
+edition = "2021"
+description = "Dock5 as a web panel for Linux servers"
+
+[dependencies]
+dock5-core = { path = "../core" }
+serde_json = "1"
+tiny_http = "0.12"
+getrandom = "0.3"
+ctrlc = { version = "3", features = ["termination"] }

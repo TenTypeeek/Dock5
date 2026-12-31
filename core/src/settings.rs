@@ -1,0 +1,109 @@
+use crate::{err, R};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Server {
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Settings {
+    pub servers: Vec<Server>,
+    pub active: usize,
+    /// Folder holding mariadbd.exe (or mysqld.exe). Empty means auto-detect.
+    pub mariadb_bin: String,
+    pub db_port: u16,
+    pub db_password: String,
+    /// Full path to FXServer.exe.
+    pub fxserver: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            servers: vec![],
+            active: 0,
+            mariadb_bin: String::new(),
+            // On Linux the system MariaDB service already holds 3306.
+            db_port: if cfg!(windows) { 3306 } else { 3307 },
+            db_password: String::new(),
+            fxserver: String::new(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn server(&self) -> R<&Server> {
+        self.servers
+            .get(self.active)
+            .ok_or_else(|| "No server selected. Add one in Settings or create one under New server.".into())
+    }
+}
+
+pub struct Store {
+    pub dir: PathBuf,
+    data: Mutex<Settings>,
+}
+
+impl Store {
+    pub fn load(dir: PathBuf) -> Self {
+        let file = dir.join("settings.json");
+        let data = match std::fs::read_to_string(&file) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
+                // Keep the unreadable file so nothing is lost when defaults are saved.
+                let _ = std::fs::rename(&file, dir.join("settings.broken.json"));
+                Settings::default()
+            }),
+            Err(_) => Settings::default(),
+        };
+        Store { dir, data: Mutex::new(data) }
+    }
+
+    pub fn get(&self) -> Settings {
+        let mut s = self.data.lock().unwrap().clone();
+        if s.mariadb_bin.is_empty() {
+            s.mariadb_bin = detect_mariadb(&self.dir).unwrap_or_default();
+        }
+        s
+    }
+
+    pub fn set(&self, s: Settings) -> R<()> {
+        let text = serde_json::to_string_pretty(&s).map_err(err)?;
+        std::fs::write(self.dir.join("settings.json"), text).map_err(err)?;
+        *self.data.lock().unwrap() = s;
+        Ok(())
+    }
+}
+
+/// Looks for a database server: Dock5's own download, installed MariaDB, then XAMPP.
+#[cfg(windows)]
+fn detect_mariadb(dir: &Path) -> Option<String> {
+    let mut found = vec![];
+    for root in [dir.join("mariadb"), PathBuf::from(r"C:\Program Files")] {
+        let mut here: Vec<PathBuf> = std::fs::read_dir(root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("mariadb"))
+            .map(|e| e.path().join("bin"))
+            .collect();
+        here.sort();
+        here.reverse();
+        found.extend(here);
+    }
+    found.push(PathBuf::from(r"C:\xampp\mysql\bin"));
+    found
+        .into_iter()
+        .find(|b| b.join("mariadbd.exe").exists() || b.join("mysqld.exe").exists())
+        .map(|b| b.to_string_lossy().into_owned())
+}
+
+/// The distribution's MariaDB package puts the server in sbin and its tools in bin.
+#[cfg(unix)]
+fn detect_mariadb(_dir: &Path) -> Option<String> {
+    Path::new("/usr/sbin/mariadbd").exists().then(|| "/usr/bin".into())
+}

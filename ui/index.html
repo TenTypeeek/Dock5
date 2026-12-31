@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dock5</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div class="brand">D<b>5</b></div>
+    <nav>
+      <button data-view="dock">Home</button>
+      <button data-view="database">Database</button>
+      <button data-view="console">Console</button>
+      <button data-view="resources">Resources</button>
+      <button data-view="create">New server</button>
+    </nav>
+    <select id="active" aria-label="Active server" title="Active server"></select>
+    <button data-view="settings" title="Settings" aria-label="Settings">⚙</button>
+  </header>
+  <main id="view"></main>
+  <div id="progress" hidden></div>
+  <div id="toasts"></div>
+  <dialog id="dialog"></dialog>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

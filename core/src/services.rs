@@ -1,0 +1,277 @@
+use crate::settings::Settings;
+use crate::{database, err, App, Emit, R};
+use serde::Serialize;
+use serde_json::json;
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const LOG_LIMIT: usize = 1500;
+
+/// A command that never flashes a console window.
+pub fn hidden(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    // Its own process group, so run.sh and the server it launches stop together.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
+    }
+    c
+}
+
+struct Proc {
+    child: Child,
+    stdin: Option<ChildStdin>,
+}
+
+#[derive(Default)]
+pub struct Services {
+    procs: Mutex<HashMap<&'static str, Proc>>,
+    logs: Arc<Mutex<HashMap<&'static str, VecDeque<String>>>>,
+}
+
+impl Services {
+    pub fn running(&self, name: &str) -> bool {
+        let mut procs = self.procs.lock().unwrap();
+        match procs.get_mut(name) {
+            Some(p) => matches!(p.child.try_wait(), Ok(None)),
+            None => false,
+        }
+    }
+
+    fn spawn(&self, emit: &Emit, name: &'static str, mut cmd: Command) -> R<()> {
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Could not start {name}: {e}"))?;
+        let streams: [Option<Box<dyn Read + Send>>; 2] = [
+            child.stdout.take().map(|s| Box::new(s) as _),
+            child.stderr.take().map(|s| Box::new(s) as _),
+        ];
+        for stream in streams.into_iter().flatten() {
+            let emit = emit.clone();
+            let logs = self.logs.clone();
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream);
+                let mut buf = vec![];
+                // Read bytes, not lines(): server output is not always valid UTF-8.
+                while reader.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
+                    let line = clean(&String::from_utf8_lossy(&buf));
+                    buf.clear();
+                    let mut all = logs.lock().unwrap();
+                    let q = all.entry(name).or_default();
+                    q.push_back(line.clone());
+                    if q.len() > LOG_LIMIT {
+                        q.pop_front();
+                    }
+                    drop(all);
+                    emit("log", json!({ "service": name, "line": line }));
+                }
+            });
+        }
+        let stdin = child.stdin.take();
+        self.procs.lock().unwrap().insert(name, Proc { child, stdin });
+        Ok(())
+    }
+
+    /// Waits for a clean exit, then kills the process if it is still there.
+    fn finish(&self, name: &str) {
+        let Some(mut p) = self.procs.lock().unwrap().remove(name) else { return };
+        for _ in 0..80 {
+            if !matches!(p.child.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        #[cfg(unix)]
+        let _ = Command::new("kill").args(["-KILL", "--", &format!("-{}", p.child.id())]).status();
+        let _ = p.child.kill();
+        let _ = p.child.wait();
+    }
+
+    fn write(&self, name: &str, text: &str) -> R<()> {
+        let mut procs = self.procs.lock().unwrap();
+        let pipe = procs
+            .get_mut(name)
+            .and_then(|p| p.stdin.as_mut())
+            .ok_or("The server is not running.")?;
+        writeln!(pipe, "{text}").and_then(|_| pipe.flush()).map_err(err)
+    }
+}
+
+/// Removes ANSI colour codes and FiveM's ^0-^9 colour markers.
+pub fn clean(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.trim_end().chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.next_if_eq(&'[').is_some() {
+                for d in chars.by_ref() {
+                    if d.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else if c == '^' && chars.peek().is_some_and(|d| d.is_ascii_digit()) {
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+pub fn port_open(port: u16) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok()
+}
+
+/// Finds a MariaDB program. Names are given without the Windows ".exe".
+pub fn tool(bin: &str, names: &[&str]) -> R<PathBuf> {
+    let bin = Path::new(bin);
+    let mut dirs = vec![bin.to_path_buf()];
+    if cfg!(unix) {
+        dirs.extend(bin.parent().map(|p| p.join("sbin")));
+    }
+    names
+        .iter()
+        .flat_map(|n| dirs.iter().map(move |d| d.join(format!("{n}{}", std::env::consts::EXE_SUFFIX))))
+        .find(|p| p.is_file())
+        .ok_or_else(|| format!("{} not found. Set the MariaDB folder in Settings, or install MariaDB.", names[0]))
+}
+
+/// Starts Dock5's own database, creating its data folder on first use.
+pub fn start_database(app: &App) -> R<()> {
+    let s: Settings = app.store.get();
+    if port_open(s.db_port) {
+        return Ok(()); // already served, by us or by an existing install
+    }
+    let server = tool(&s.mariadb_bin, &["mariadbd", "mysqld"])?;
+    let data = app.store.dir.join("mariadb-data");
+    let fresh = !data.join("mysql").exists();
+    if fresh {
+        let init = tool(&s.mariadb_bin, &["mariadb-install-db", "mysql_install_db"])?;
+        let mut cmd = hidden(init);
+        if cfg!(unix) {
+            cmd.args(["--no-defaults", "--auth-root-authentication-method=normal", "--skip-test-db"]);
+        } else if !s.db_password.is_empty() {
+            cmd.arg(format!("--password={}", s.db_password));
+        }
+        cmd.arg(format!("--datadir={}", data.display()));
+        let out = cmd.output().map_err(err)?;
+        if !out.status.success() {
+            return Err(format!(
+                "Could not create the database folder: {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ));
+        }
+    }
+    let mut cmd = hidden(server);
+    cmd.arg("--no-defaults")
+        .arg(format!("--datadir={}", data.display()))
+        .arg(format!("--port={}", s.db_port))
+        // Local only: the default root account has no password.
+        .arg("--bind-address=127.0.0.1");
+    if cfg!(windows) {
+        cmd.arg("--console");
+    } else {
+        // The system socket folder is not writable for an ordinary user.
+        cmd.arg(format!("--socket={}", data.join("dock5.sock").display()));
+    }
+    app.services.spawn(&app.emit, "database", cmd)?;
+    for _ in 0..150 {
+        if port_open(s.db_port) {
+            // The Linux installer script cannot set a password itself.
+            if fresh && cfg!(unix) && !s.db_password.is_empty() {
+                database::set_initial_password(&s)?;
+            }
+            return Ok(());
+        }
+        if !app.services.running("database") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("MariaDB did not come up. Check the database log on the Console page.".into())
+}
+
+pub fn stop_database(app: &App) -> R<()> {
+    let s = app.store.get();
+    if !app.services.running("database") {
+        return if port_open(s.db_port) {
+            Err("This database was not started by Dock5, so Dock5 will not stop it.".into())
+        } else {
+            Ok(())
+        };
+    }
+    let _ = database::shutdown(&s);
+    app.services.finish("database");
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct State {
+    running: bool,
+    owned: bool,
+}
+
+#[derive(Serialize)]
+pub struct Status {
+    database: State,
+    fxserver: State,
+}
+
+pub fn status(app: &App) -> Status {
+    let db_owned = app.services.running("database");
+    let fx = app.services.running("fxserver");
+    Status {
+        database: State { running: db_owned || port_open(app.store.get().db_port), owned: db_owned },
+        fxserver: State { running: fx, owned: fx },
+    }
+}
+
+pub fn logs(app: &App, service: &str) -> Vec<String> {
+    let all = app.services.logs.lock().unwrap();
+    all.get(service).map(|q| q.iter().cloned().collect()).unwrap_or_default()
+}
+
+pub fn fx_start(app: &App) -> R<()> {
+    if app.services.running("fxserver") {
+        return Ok(());
+    }
+    let s = app.store.get();
+    let server = s.server()?;
+    if !Path::new(&s.fxserver).is_file() {
+        return Err("FXServer is not set. Choose it or download it in Settings.".into());
+    }
+    if !Path::new(&server.path).join("server.cfg").is_file() {
+        return Err(format!("No server.cfg in {}", server.path));
+    }
+    start_database(app)?;
+    let mut cmd = hidden(&s.fxserver);
+    cmd.current_dir(&server.path).args(["+exec", "server.cfg"]);
+    app.services.spawn(&app.emit, "fxserver", cmd)
+}
+
+pub fn fx_stop(app: &App) {
+    let _ = app.services.write("fxserver", "quit");
+    app.services.finish("fxserver");
+}
+
+pub fn fx_command(app: &App, command: &str) -> R<()> {
+    app.services.write("fxserver", command.trim())
+}
