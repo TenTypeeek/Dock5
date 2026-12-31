@@ -3,6 +3,13 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+/// A database Dock5 created, and the server folder it was created for.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Owned {
+    pub db: String,
+    pub path: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Server {
@@ -53,6 +60,7 @@ pub struct Settings {
     pub sftp_port: u16,
     /// Whether other computers may connect to SFTP.
     pub sftp_public: bool,
+    pub owned: Vec<Owned>,
 }
 
 impl Default for Settings {
@@ -67,6 +75,7 @@ impl Default for Settings {
             fxserver: String::new(),
             sftp_port: 2022,
             sftp_public: false,
+            owned: vec![],
         }
     }
 }

@@ -1,31 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dock5</title>
-  <link rel="stylesheet" href="fa/css/all.min.css">
-  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header>
-    <div class="brand">D<b>5</b></div>
-    <nav>
-      <button data-view="dock"><i class="fa-solid fa-house"></i><span>Home</span></button>
-      <button data-view="database"><i class="fa-solid fa-database"></i><span>Database</span></button>
-      <button data-view="console"><i class="fa-solid fa-terminal"></i><span>Console</span></button>
-      <button data-view="files"><i class="fa-solid fa-folder-open"></i><span>Files</span></button>
-      <button data-view="performance"><i class="fa-solid fa-gauge-high"></i><span>Performance</span></button>
-      <button data-view="resources"><i class="fa-solid fa-cubes"></i><span>Resources</span></button>
-      <button data-view="create"><i class="fa-solid fa-plus"></i><span>New server</span></button>
-    </nav>
-    <select id="active" aria-label="Active server" title="Active server"></select>
-    <button data-view="settings" title="Settings" aria-label="Settings"><i class="fa-solid fa-gear"></i></button>
-  </header>
-  <main id="view"></main>
-  <div id="progress" hidden></div>
-  <div id="toasts"></div>
-  <dialog id="dialog"></dialog>
-  <script type="module" src="app.js"></script>
+  <div id="root"></div>
+  <script type="module" src="./src/main.jsx"></script>
 </body>
 </html>

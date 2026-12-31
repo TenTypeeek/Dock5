@@ -2,6 +2,7 @@
 
 mod access;
 mod database;
+mod dbadmin;
 mod download;
 mod files;
 mod manage;
@@ -104,12 +105,17 @@ impl App {
             "platform" => out(std::env::consts::OS),
             "get_settings" => out(store.get()),
             "save_settings" => {
-                store.set(arg(&a, "settings")?)?;
+                let mut next: settings::Settings = arg(&a, "settings")?;
+                next.owned = store.get().owned;
+                store.set(next)?;
                 // Accounts of servers that left the list go with them.
                 let listed = store.get().servers;
                 self.users.retain(|u| listed.iter().any(|s| s.path == u.server))?;
                 out(())
             }
+            "db_overview" => out(dbadmin::overview(self)?),
+            "db_drop" => out(dbadmin::drop_unused(self, arg(&a, "name")?)?),
+            "clean_up" => out(dbadmin::clean_up(self)),
             "sftp_info" => out(files::info(self)),
             "sftp_add" => out(files::add(self, arg(&a, "grants")?, arg(&a, "write")?)?),
             "sftp_reset" => out(self.users.reset(&arg::<String>(&a, "name")?)?),

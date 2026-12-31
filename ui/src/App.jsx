@@ -1,0 +1,245 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, ChevronDown, CircleAlert, CircleCheck, Loader2, Moon, Plus, Settings as Cog, Sun, Trash2 } from 'lucide-react';
+import { invoke, listen, onSignIn, openDialog, web } from './api.js';
+import { AppContext } from './context.js';
+import { Button } from './ui.jsx';
+import Guide from './Guide.jsx';
+import Console from './pages/Console.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Database from './pages/Database.jsx';
+import Files from './pages/Files.jsx';
+import NewServer from './pages/NewServer.jsx';
+import Resources from './pages/Resources.jsx';
+import Settings from './pages/Settings.jsx';
+
+const PAGES = { dashboard: Dashboard, database: Database, files: Files, console: Console, resources: Resources, create: NewServer, settings: Settings };
+const NAV = [['dashboard', 'Dashboard'], ['database', 'Database'], ['files', 'Files'], ['console', 'Console'], ['resources', 'Resources']];
+const SAMPLES = 90;
+
+export default function App() {
+  const [ready, setReady] = useState(false);
+  const [signIn, setSignIn] = useState(null);
+  const [page, setPage] = useState('dashboard');
+  const [settings, setSettings] = useState(null);
+  const [status, setStatus] = useState({ database: {}, fxserver: {}, servers: [] });
+  const [perf, setPerf] = useState(null);
+  const [history, setHistory] = useState({ cpu: [], memory: [], received: [] });
+  const [linux, setLinux] = useState(false);
+  const [toasts, setToasts] = useState([]);
+  const [progress, setProgress] = useState('');
+  const [question, setQuestion] = useState(null);
+  const [guide, setGuide] = useState(null);
+  const [theme, setTheme] = useState(localStorage.getItem('dock5Theme') ?? 'dark');
+  const [notes, setNotes] = useState([]);
+  const [showNotes, setShowNotes] = useState(false);
+  const offered = useRef(new Set());
+
+  const toast = useCallback((message, error = false) => {
+    const id = Math.random();
+    setToasts((t) => [...t, { id, message: String(message), error }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), error ? 12000 : 5000);
+  }, []);
+
+  /** Runs a backend command and shows any failure. Resolves to undefined on error. */
+  const call = useCallback(async (command, args) => {
+    try {
+      return (await invoke(command, args)) ?? true;
+    } catch (e) {
+      toast(e, true);
+      return undefined;
+    }
+  }, [toast]);
+
+  /** Modal question. Resolves to null when cancelled, otherwise the input's value (or true). */
+  const ask = useCallback((message, options = {}) => new Promise((resolve) => setQuestion({ message, ...options, resolve })), []);
+
+  const reload = useCallback(async () => {
+    const next = await invoke('get_settings');
+    setSettings(next);
+    return next;
+  }, []);
+
+  const save = useCallback(async (changes) => {
+    const current = await invoke('get_settings');
+    if (await call('save_settings', { settings: { ...current, ...changes } })) await reload();
+  }, [call, reload]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('dock5Theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    onSignIn((done) => setSignIn(() => done));
+    const stop = listen('progress', (m) => setProgress(m === 'Done' ? '' : m));
+    (async () => {
+      setLinux((await invoke('platform')) === 'linux');
+      const s = await reload();
+      setReady(true);
+      if (!s.servers.length && !localStorage.getItem('dock5Welcomed')) setGuide('welcome');
+    })().catch((e) => toast(e, true));
+    return stop;
+  }, [reload, toast]);
+
+  // Status and machine figures, every two seconds.
+  useEffect(() => {
+    if (!ready) return;
+    let timer;
+    let live = true;
+    let round = 0;
+    const tick = async () => {
+      try {
+        const [s, p] = await Promise.all([invoke('status'), invoke('performance')]);
+        if (!live) return;
+        setStatus(s);
+        setPerf(p);
+        setHistory((h) => {
+          const add = (list, v) => [...list, v].slice(-SAMPLES);
+          return {
+            cpu: add(h.cpu, p.cpu),
+            memory: add(h.memory, p.memory_total ? (p.memory_used / p.memory_total) * 100 : 0),
+            received: add(h.received, p.received),
+          };
+        });
+        // Servers whose folders were deleted elsewhere take their databases with them.
+        if (round++ % 8 === 0) {
+          const done = await invoke('clean_up');
+          if (done.length) {
+            done.forEach((n) => toast(n));
+            setNotes((n) => [...done, ...n]);
+            await reload();
+          }
+        }
+      } catch {
+        // Unreachable for a moment; the next round tries again.
+      }
+      if (live) timer = setTimeout(tick, 2000);
+    };
+    tick();
+    return () => { live = false; clearTimeout(timer); };
+  }, [ready, reload, toast]);
+
+  const server = settings?.servers[settings.active];
+
+  // Offer registration once when an unregistered txAdmin server starts.
+  useEffect(() => {
+    if (!server?.txadmin || !status.fxserver.running || guide || question || offered.current.has(server.path)) return;
+    invoke('txadmin_setup').then((state) => {
+      if (state?.pin && !offered.current.has(server.path)) {
+        offered.current.add(server.path);
+        setGuide('register');
+      }
+    }).catch(() => {});
+  }, [server, status, guide, question]);
+
+  const selectServer = useCallback((index) => save({ active: index }), [save]);
+
+  const createServer = useCallback(async (name) => {
+    const ok = await call('create_server', { name });
+    const s = await reload();
+    if (ok) offered.current.add(s.servers[s.active].path);
+    return !!ok;
+  }, [call, reload]);
+
+  const pick = useCallback((options) => (web
+    ? ask(`Path on the server to the ${options.directory ? 'folder' : 'file'}`, { input: '' })
+    : openDialog(options)), [ask]);
+
+  const context = useMemo(() => ({
+    settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer,
+    go: setPage,
+    register: () => setGuide('register'),
+  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer]);
+
+  if (signIn) {
+    return (
+      <div className="overlay">
+        <form className="sheet" onSubmit={(e) => { e.preventDefault(); const done = signIn; setSignIn(null); done(e.target.token.value); }}>
+          <div className="logo big">D5</div>
+          <h2>Sign in to Dock5</h2>
+          <input name="token" type="password" placeholder="Access token" required autoFocus />
+          <button type="submit" className="btn solid wide">Sign in</button>
+        </form>
+      </div>
+    );
+  }
+  if (!ready) return <div className="overlay"><Loader2 className="spin" size={32} /></div>;
+
+  const Current = PAGES[page];
+  return (
+    <AppContext.Provider value={context}>
+      <div className="app">
+        <header className="top">
+          <button type="button" className="brand" onClick={() => setPage('dashboard')}>
+            <span className="logo">D5</span>
+            <span><b>Dock5</b><small>FiveM server toolbox</small></span>
+          </button>
+          <nav className="pill-nav">
+            {NAV.map(([id, label]) => (
+              <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
+                {label}
+                {id === 'dashboard' && status.servers.some(Boolean) && <em>{status.servers.filter(Boolean).length}</em>}
+              </button>
+            ))}
+          </nav>
+          <label className="server-switch" title="Active server">
+            <span className="avatar">{(server?.name ?? '–').slice(0, 2).toUpperCase()}</span>
+            <select value={settings.active} onChange={(e) => selectServer(Number(e.target.value))} disabled={!server}>
+              {settings.servers.length ? settings.servers.map((s, i) => <option key={s.path} value={i}>{s.name}</option>) : <option>No server</option>}
+            </select>
+            <ChevronDown size={15} />
+          </label>
+        </header>
+
+        <aside className="dock">
+          <button type="button" title="New server" aria-label="New server" aria-current={page === 'create'} onClick={() => setPage('create')}><Plus size={19} /></button>
+          <button type="button" title="Settings" aria-label="Settings" aria-current={page === 'settings'} onClick={() => setPage('settings')}><Cog size={19} /></button>
+          <hr />
+          <button type="button" title="Notifications" aria-label="Notifications" onClick={() => setShowNotes((v) => !v)}>
+            <Bell size={19} />{notes.length > 0 && <i className="dot" />}
+          </button>
+          <button type="button" title="Theme" aria-label="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+            {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
+          </button>
+        </aside>
+
+        {showNotes && (
+          <div className="popover">
+            <div className="row"><b className="grow">Notifications</b>{notes.length > 0 && <Button variant="ghost" icon={Trash2} onClick={() => setNotes([])}>Clear</Button>}</div>
+            {notes.length ? notes.map((n, i) => <p key={i}>{n}</p>) : <p className="dim">Nothing to report.</p>}
+          </div>
+        )}
+
+        <main key={page}><Current /></main>
+
+        {guide && <Guide step={guide} setStep={setGuide} />}
+        {question && <Question {...question} close={(value) => { question.resolve(value); setQuestion(null); }} />}
+        {progress && <div className="progress" role="status"><Loader2 size={16} className="spin" />{progress}</div>}
+        <div className="toasts">
+          {toasts.map((t) => (
+            <div key={t.id} className={`toast ${t.error ? 'error' : ''}`} onClick={() => setToasts((all) => all.filter((x) => x.id !== t.id))}>
+              {t.error ? <CircleAlert size={17} /> : <CircleCheck size={17} />}<span>{t.message}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </AppContext.Provider>
+  );
+}
+
+function Question({ message, input, confirm = 'OK', close }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current.showModal(); }, []);
+  return (
+    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); close(null); }}>
+      <form onSubmit={(e) => { e.preventDefault(); close(input === undefined ? true : e.target.value.value); }}>
+        <p>{message}</p>
+        {input !== undefined && <input name="value" defaultValue={input} autoFocus />}
+        <div className="row end">
+          <button type="button" className="btn outline" onClick={() => close(null)}>Cancel</button>
+          <button type="submit" className="btn solid">{confirm}</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

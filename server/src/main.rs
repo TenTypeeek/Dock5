@@ -11,17 +11,12 @@ use tiny_http::{Header, Method, Request, Response, Server};
 const EVENT_LIMIT: usize = 500;
 const BODY_LIMIT: u64 = 64 * 1024 * 1024;
 
-const FILES: [(&str, &str, &[u8]); 10] = [
-    ("/", "text/html; charset=utf-8", include_bytes!("../../ui/index.html")),
-    ("/styles.css", "text/css", include_bytes!("../../ui/styles.css")),
-    ("/app.js", "text/javascript", include_bytes!("../../ui/app.js")),
-    ("/bridge.js", "text/javascript", include_bytes!("../../ui/bridge.js")),
-    ("/performance.js", "text/javascript", include_bytes!("../../ui/performance.js")),
-    ("/files.js", "text/javascript", include_bytes!("../../ui/files.js")),
-    ("/welcome.js", "text/javascript", include_bytes!("../../ui/welcome.js")),
-    ("/fa/css/all.min.css", "text/css", include_bytes!("../../ui/fa/css/all.min.css")),
-    ("/fa/webfonts/fa-solid-900.woff2", "font/woff2", include_bytes!("../../ui/fa/webfonts/fa-solid-900.woff2")),
-    ("/fonts/AlloVariable.woff2", "font/woff2", include_bytes!("../../ui/fonts/AlloVariable.woff2")),
+// The built interface; `npm run ui` regenerates it.
+const FILES: [(&str, &str, &[u8]); 4] = [
+    ("/", "text/html; charset=utf-8", include_bytes!("../../ui/dist/index.html")),
+    ("/app.js", "text/javascript", include_bytes!("../../ui/dist/app.js")),
+    ("/app.css", "text/css", include_bytes!("../../ui/dist/app.css")),
+    ("/fonts/AlloVariable.woff2", "font/woff2", include_bytes!("../../ui/dist/fonts/AlloVariable.woff2")),
 ];
 
 /// Recent live events, numbered so each browser can ask for what it has not seen.

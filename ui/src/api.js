@@ -11,28 +11,20 @@ if (fromLink) {
   history.replaceState(null, '', location.pathname);
 }
 
-let signingIn;
+// The app shows a sign-in screen and calls back with the token.
+let askToken = null;
+let waiting = null;
+export const onSignIn = (handler) => { askToken = handler; };
+
 function signIn() {
-  signingIn ??= new Promise((resolve) => {
-    const input = Object.assign(document.createElement('input'), { type: 'password', placeholder: 'Access token', required: true });
-    const box = document.createElement('div');
-    box.className = 'login';
-    const form = document.createElement('form');
-    const title = Object.assign(document.createElement('h2'), { textContent: 'Sign in to Dock5' });
-    const button = Object.assign(document.createElement('button'), { className: 'primary', textContent: 'Sign in' });
-    form.append(title, input, button);
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      sessionStorage.setItem('token', input.value.trim());
-      box.remove();
-      signingIn = undefined;
+  waiting ??= new Promise((resolve) => {
+    askToken((token) => {
+      sessionStorage.setItem('token', token.trim());
+      waiting = null;
       resolve();
-    };
-    box.append(form);
-    document.body.append(box);
-    input.focus();
+    });
   });
-  return signingIn;
+  return waiting;
 }
 
 async function request(path, body) {
@@ -56,8 +48,8 @@ export const invoke = web
   ? (cmd, args = {}) => request(`/api/${cmd}`, args)
   : (cmd, args = {}) => tauri.core.invoke('rpc', { cmd, args });
 
-const listeners = {};
-let polling = false;
+const listeners = { log: new Set(), progress: new Set() };
+let started = false;
 
 async function poll() {
   let since = -1;
@@ -65,7 +57,7 @@ async function poll() {
     try {
       const data = await request(`/api/events?since=${since}`);
       since = data.next;
-      for (const { event, payload } of data.events) listeners[event]?.({ payload });
+      for (const { event, payload } of data.events) listeners[event]?.forEach((f) => f(payload));
     } catch {
       // The server is restarting or unreachable; try again shortly.
     }
@@ -73,11 +65,15 @@ async function poll() {
   }
 }
 
+/** Calls `handler` for each live "log" or "progress" event until the returned function runs. */
 export function listen(event, handler) {
-  if (!web) return tauri.event.listen(event, handler);
-  listeners[event] = handler;
-  if (!polling) {
-    polling = true;
-    poll();
+  listeners[event].add(handler);
+  if (!started) {
+    started = true;
+    if (web) poll();
+    else for (const name of Object.keys(listeners)) {
+      tauri.event.listen(name, (e) => listeners[name].forEach((f) => f(e.payload)));
+    }
   }
+  return () => listeners[event].delete(handler);
 }

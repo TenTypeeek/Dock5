@@ -1,0 +1,70 @@
+import { useState } from 'react';
+import { Download, FolderPlus, Save, Trash2, X } from 'lucide-react';
+import { invoke } from '../api.js';
+import { useApp, useLoad } from '../context.js';
+import { lastPart } from '../format.js';
+import { Button, Card, Chip, Page } from '../ui.jsx';
+
+export default function Settings() {
+  const { settings, linux, call, ask, toast, reload, save, pick } = useApp();
+  const [form, setForm] = useState(() => ({ mariadb_bin: settings.mariadb_bin, db_port: settings.db_port, db_password: settings.db_password, fxserver: settings.fxserver }));
+  const folders = useLoad(() => invoke('server_folders'), [settings.servers.length]);
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const browse = async (key, options) => { const chosen = await pick(options); if (chosen) setForm((f) => ({ ...f, [key]: chosen })); };
+  const download = async (command) => {
+    if (await call(command)) {
+      const next = await reload();
+      setForm((f) => ({ ...f, mariadb_bin: next.mariadb_bin, fxserver: next.fxserver }));
+      toast('Downloaded');
+    }
+  };
+  const addServer = (path) => save({ servers: [...settings.servers, { name: lastPart(path), path }], active: settings.servers.length });
+
+  const unlist = async ({ name, path }) => {
+    if (!(await ask(`Remove "${name}" from Dock5? Its files and database stay.`, { confirm: 'Remove' }))) return;
+    const index = settings.servers.findIndex((x) => x.path === path);
+    const active = settings.active > index ? settings.active - 1 : Math.min(settings.active, settings.servers.length - 2);
+    await save({ servers: settings.servers.filter((_, i) => i !== index), active: Math.max(0, active) });
+  };
+  const erase = async ({ name, path }) => {
+    const folder = lastPart(path);
+    const typed = await ask(`Delete "${name}" permanently?\n\nThis stops it and erases the folder\n${path}\nand its database. The database is backed up first; the files are not.\n\nType ${folder} to confirm.`, { input: '', confirm: 'Delete forever' });
+    if (typed === null) return;
+    if (typed.trim() !== folder) return toast('The name did not match, so nothing was deleted.', true);
+    const message = await call('delete_server', { path });
+    if (message) { toast(message); await reload(); folders.reload(); }
+  };
+
+  return (
+    <Page title="Settings" toolbar={<><span className="grow" /><Button variant="solid" icon={Save} onClick={async () => {
+      await save({ ...form, db_port: Number(form.db_port) || 3306 });
+      toast('Settings saved');
+    }}>Save changes</Button></>}>
+      <div className="split-row even">
+        <Card title="MariaDB">
+          <label className="field">{linux ? 'Folder with the MariaDB tools' : 'Folder with mariadbd.exe'}
+            <span className="row"><input className="grow" value={form.mariadb_bin} onChange={set('mariadb_bin')} /><Button onClick={() => browse('mariadb_bin', { directory: true })}>Browse</Button></span></label>
+          {!linux && <div><Button icon={Download} onClick={() => download('install_mariadb')}>Download MariaDB</Button></div>}
+          <label className="field">Port<input type="number" min="1" max="65535" value={form.db_port} onChange={set('db_port')} /></label>
+          {/* "new-password" stops browsers from filling a saved password in here. */}
+          <label className="field">root password (empty unless you set one)<input type="password" autoComplete="new-password" value={form.db_password} onChange={set('db_password')} /></label>
+        </Card>
+        <Card title="FXServer">
+          <label className="field">{linux ? "FXServer's run.sh" : 'FXServer.exe'}
+            <span className="row"><input className="grow" value={form.fxserver} onChange={set('fxserver')} /><Button onClick={() => browse('fxserver', { filters: [{ name: 'FXServer', extensions: ['exe'] }] })}>Browse</Button></span></label>
+          <div><Button icon={Download} onClick={() => download('install_fxserver')}>Download or update to the recommended build</Button></div>
+        </Card>
+      </div>
+      <Card title="Servers" action={<Button icon={FolderPlus} onClick={async () => { const f = await pick({ directory: true }); if (f) await addServer(f); }}>Add existing server folder</Button>}>
+        {(folders.data ?? []).map((s) => (
+          <div className="list-row" key={s.path}>
+            <div className="grow"><b>{s.name}</b> {!s.listed && <Chip tone="warn">Not listed</Chip>}<small>{s.path}</small></div>
+            {s.listed ? <Button variant="ghost" icon={X} onClick={() => unlist(s)}>Remove from list</Button> : <Button variant="ghost" icon={FolderPlus} onClick={() => addServer(s.path)}>Add to list</Button>}
+            <Button variant="danger" icon={Trash2} onClick={() => erase(s)}>Delete</Button>
+          </div>
+        ))}
+        {folders.data && !folders.data.length && <p className="dim">No servers yet.</p>}
+      </Card>
+    </Page>
+  );
+}

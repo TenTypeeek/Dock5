@@ -1,7 +1,7 @@
 //! Installs what a server needs and prepares it for txAdmin, which does the rest.
 
 use crate::download::{extract, fetch, progress, unpack};
-use crate::settings::{Server, Store};
+use crate::settings::{Owned, Server, Store};
 use crate::{database, err, services, App, R};
 use mysql::prelude::Queryable;
 use std::fs;
@@ -151,6 +151,9 @@ pub fn create_server(app: &App, name: String) -> R<()> {
         txa_port: free_port(FIRST_TXADMIN_PORT, &admin, services::port_open)?,
     });
     s.active = s.servers.len() - 1;
+    let made = &s.servers[s.active];
+    let made = Owned { db: made.db.clone(), path: made.path.clone() };
+    s.owned.push(made);
     store.set(s)?;
     progress(app, "Starting txAdmin");
     services::fx_start(app)

@@ -67,9 +67,14 @@ fn own_database(s: &Settings, server: Option<&Server>, folder: &str, inside_serv
         Some(x) if !x.db.is_empty() => x.db.clone(),
         // An unlisted folder Dock5 created is named after its database.
         None if inside_servers => folder.to_string(),
-        _ => return None,
+        Some(x) => crate::dbadmin::databases_of(x).into_iter().next()?,
+        None => return None,
     };
-    let shared = s.servers.iter().any(|x| x.db.eq_ignore_ascii_case(&db) && server.is_none_or(|own| own.path != x.path));
+    let shared = s
+        .servers
+        .iter()
+        .filter(|x| server.is_none_or(|own| own.path != x.path))
+        .any(|x| crate::dbadmin::databases_of(x).iter().any(|d| d.eq_ignore_ascii_case(&db)));
     let system = ["mysql", "sys", "information_schema", "performance_schema"];
     (!shared && !system.contains(&db.to_lowercase().as_str())).then_some(db)
 }
@@ -89,8 +94,8 @@ pub fn delete(app: &App, path: String) -> R<String> {
     services::stop_key(app, &key);
 
     // Back up before anything is removed, so a failure here leaves everything in place.
-    let mut backup = None;
     let db = own_database(&s, server.as_ref(), &folder, inside_servers);
+    let mut backup = None;
     if let Some(db) = &db {
         services::start_database(app)?;
         let all: Vec<String> = database::connect(&app.store.get(), None)?.query("SHOW DATABASES").map_err(err)?;
@@ -107,8 +112,9 @@ pub fn delete(app: &App, path: String) -> R<String> {
         if s.active > i || s.active >= s.servers.len() {
             s.active = s.active.saturating_sub(1);
         }
-        app.store.set(s)?;
     }
+    s.owned.retain(|o| o.path != path);
+    app.store.set(s)?;
     app.users.retain(|u| u.server != path)?;
     if let (Some(db), Some(_)) = (&db, &backup) {
         let sql = format!("DROP DATABASE {}", database::ident(db));

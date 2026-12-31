@@ -3,7 +3,7 @@
   "productName": "Dock5",
   "version": "0.1.0",
   "identifier": "dev.dock5.app",
-  "build": { "frontendDist": "../ui" },
+  "build": { "frontendDist": "../ui/dist", "beforeBuildCommand": "npm run ui", "beforeDevCommand": "npm run ui" },
   "app": {
     "withGlobalTauri": true,
     "windows": [{ "title": "Dock5", "width": 1180, "height": 760, "minWidth": 940, "minHeight": 600 }],

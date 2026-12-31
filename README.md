@@ -10,6 +10,7 @@ A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaD
 - **New server**: creates a folder and database and starts txAdmin, which handles the license key and framework.
 - **Multiple servers**: each has its own folder, database and ports, and they can run at the same time.
 - **Files**: open `resources` in WinSCP, and give other people SFTP accounts limited to the folders you choose. Accounts live inside Dock5, not as system users. Anyone who can change a resource can run code on the server, so limit what strangers get to read-only.
+- **Database manager**: see which server uses each database and delete the unused ones. If a server folder is deleted, the database Dock5 made for it is backed up and removed.
 - **Performance**: live CPU, RAM, disk and network, plus what each running server uses.
 - **Delete servers** from Settings, listed or not. Their database is backed up first; their files are not.
 
@@ -24,6 +25,8 @@ npm install
 ```powershell
 npm run dev
 ```
+
+The interface is React, in `ui/src`. `npm run ui` builds it into `ui/dist`, which is committed so that server installs need no Node; rebuild and commit it after changing the interface.
 
 `npm test` runs the Rust tests. `npm run build` makes an installer.
 
