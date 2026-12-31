@@ -2,9 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, Moon, PanelLeft, Play, Plus,
-  RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
+  CircleUser, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
 } from 'lucide-react';
 import { Activity } from './Activity.jsx';
+import { web } from './api.js';
+import { Avatar } from './SignIn.jsx';
 import { useApp } from './context.js';
 import { useTxAdmin } from './Guide.jsx';
 import Mark from './Mark.jsx';
@@ -21,7 +23,7 @@ export const PLACES = [
   { page: 'ai', label: 'AI access', icon: Sparkles },
   { page: 'history', label: 'Timeline', icon: History },
 ];
-const EXTRA = [{ page: 'create', label: 'New server', icon: Plus }, { page: 'settings', label: 'App settings', icon: Settings }];
+const EXTRA = [{ page: 'create', label: 'New server', icon: Plus }, { page: 'settings', label: 'App settings', icon: Settings }, ...(web ? [{ page: 'account', label: 'Account', icon: CircleUser }] : [])];
 
 export const firstView = (page) => PLACES.find((p) => p.page === page)?.views?.[0][0] ?? '';
 
@@ -70,7 +72,7 @@ function ServerSwitcher({ collapsed, allServers }) {
 }
 
 export function Sidebar({ collapsed, search, allServers, theme, toggleTheme }) {
-  const { route, go } = useApp();
+  const { route, go, me } = useApp();
   const [shut, setShut] = useState({});
 
   const item = ({ page, label, icon: Icon, views }) => {
@@ -110,11 +112,16 @@ export function Sidebar({ collapsed, search, allServers, theme, toggleTheme }) {
         {PLACES.slice(2).map(item)}
       </nav>
       <div className="nav-foot">
-        {EXTRA.map(item)}
+        {EXTRA.filter((e) => e.page !== 'account').map(item)}
         <button type="button" className="nav-item" title={collapsed ? 'Theme' : undefined} aria-label="Switch theme" onClick={toggleTheme}>
           {theme === 'dark' ? <Sun size={17} strokeWidth={1.8} /> : <Moon size={17} strokeWidth={1.8} />}
           <span className="grow">{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
         </button>
+        {web && (
+          <button type="button" className="nav-item" aria-current={route.page === 'account' ? 'page' : undefined} aria-label="Account" title={collapsed ? 'Account' : undefined} onClick={() => go('account')}>
+            <Avatar user={me?.user} size={20} /><span className="grow">{me?.user?.name ?? 'Account'}</span>
+          </button>
+        )}
       </div>
     </aside>
   );
@@ -136,7 +143,7 @@ export function Header({ toggleSidebar, notes, clearNotes }) {
     <header className="topbar">
       <button type="button" className="icon-btn" aria-label="Toggle sidebar" title="Toggle sidebar (Ctrl+B)" onClick={toggleSidebar}><PanelLeft size={17} /></button>
       <ol className="trail">
-        {server && route.page !== 'create' && route.page !== 'settings' && <li><button type="button" onClick={() => go('home')}>{server.name}</button></li>}
+        {server && !['create', 'settings', 'account'].includes(route.page) && <li><button type="button" onClick={() => go('home')}>{server.name}</button></li>}
         <li>{view ? <button type="button" onClick={() => go(route.page)}>{place.label}</button> : <b>{place?.label}</b>}</li>
         {view && <li><b>{view[1]}</b></li>}
       </ol>

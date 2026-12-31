@@ -1,24 +1,17 @@
 import { useState } from 'react';
+import { Modal, ServerTree } from '../pickers.jsx';
 import { Copy, FolderOpen, KeyRound, TriangleAlert, UserPlus, Trash2 } from 'lucide-react';
 import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import { Button, Card, Chip } from '../ui.jsx';
 import { SkeletonCard } from '../loading.jsx';
 
-const AREAS = [
-  ['resources', 'Resources', 'Scripts and assets'],
-  ['server.cfg', 'server.cfg', 'Holds your license key and database password'],
-  ['/', 'Everything', 'The whole server folder'],
-];
-
 export default function Access() {
   const { server, call, ask, toast, save } = useApp();
   const info = useLoad(() => invoke('sftp_info'), [server?.path]);
   // A password is shown once, right after it is made.
   const [fresh, setFresh] = useState(null);
-  const [picked, setPicked] = useState(['resources']);
-  const [extra, setExtra] = useState('');
-  const [write, setWrite] = useState(true);
+  const [adding, setAdding] = useState(false);
   const found = useLoad(() => invoke('address'), []);
   // Your own WinSCP goes the way this page did (maybe an SSH tunnel). Other people need the machine's address.
   const own = web ? location.hostname : '127.0.0.1';
@@ -40,11 +33,6 @@ export default function Access() {
   const copy = async (label, value) => {
     try { await navigator.clipboard.writeText(value); toast(`${label} copied`); } catch { toast('Select the text and copy it.', true); }
   };
-  const create = async () => {
-    const login = await call('sftp_add', { grants: [...picked, ...extra.split(',')], write });
-    if (login) { setFresh(login); setExtra(''); info.reload(); }
-  };
-
   return (
     <div className="stack">
       <div className="row"><Chip>{server.name} · SFTP port {port}</Chip><span className="grow" /><Button variant="solid" icon={FolderOpen} onClick={openWinScp}>Open in WinSCP</Button></div>
@@ -58,8 +46,7 @@ export default function Access() {
         </Card>
       )}
       <div className="split-row even">
-        <div className="stack">
-          <Card title="Users" note="Accounts exist only inside Dock5">
+          <Card title="Users" note="Accounts exist only inside Dock5" action={<Button variant="solid" icon={UserPlus} onClick={() => setAdding(true)}>Add user</Button>}>
             {users.map((u) => (
               <div className="list-row" key={u.name}>
                 <div className="grow"><b>{u.name}</b> <Chip>{u.write ? 'Read and write' : 'Read only'}</Chip>
@@ -84,25 +71,35 @@ export default function Access() {
             </label>
             {web && !info.data?.public && <p className="dim small">Only reachable through SSH for now. Add -L {port}:127.0.0.1:{port} to your tunnel.</p>}
           </Card>
-        </div>
-        <Card title="Add a user" note="Dock5 makes up the name and password">
-          {AREAS.map(([value, label, note]) => (
-            <label className="choice" key={value}>
-              <input type="checkbox" checked={picked.includes(value)} onChange={(e) => setPicked(e.target.checked ? [...picked, value] : picked.filter((p) => p !== value))} />
-              <span><b>{label}</b><small>{note}</small></span>
-            </label>
-          ))}
-          <label className="field">Other folders or files, separated by commas
-            <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="e.g. resources/[local]" />
-          </label>
-          <label className="choice">
-            <input type="checkbox" checked={write} onChange={(e) => setWrite(e.target.checked)} />
-            <span><b>Can change files</b><small>Off means they can only download.</small></span>
-          </label>
-          <p className="warning"><TriangleAlert size={15} /> Anyone who can change a resource can run code on your server. Folder limits only hold against people you would trust with that, or who can only read.</p>
-          <Button variant="solid wide" icon={UserPlus} onClick={create}>Create user</Button>
-        </Card>
       </div>
+      {adding && <AddUser close={() => setAdding(false)} added={(login) => { setAdding(false); setFresh(login); info.reload(); }} />}
     </div>
+  );
+}
+
+function AddUser({ close, added }) {
+  const { call } = useApp();
+  const [picked, setPicked] = useState(['resources']);
+  const [write, setWrite] = useState(true);
+  return (
+    <Modal title="Add a user" note="Dock5 makes up the name and password" close={close}>
+      <div className="field">What they can open
+        <ServerTree picked={picked} setPicked={setPicked} />
+      </div>
+      <p className="dim small">{picked.length ? `Access to: ${picked.map((p) => (p === '/' ? 'everything' : p)).join(', ')}` : 'Tick at least one folder or file.'}</p>
+      {picked.some((p) => p === '/' || p === 'server.cfg') && <p className="warning">server.cfg holds your license key and database password.</p>}
+      <label className="choice">
+        <input type="checkbox" checked={write} onChange={(e) => setWrite(e.target.checked)} />
+        <span><b>Can change files</b><small>Off means they can only download.</small></span>
+      </label>
+      {write && <p className="warning"><TriangleAlert size={15} /> Anyone who can change a resource can run code on your server. Folder limits only hold against people you would trust with that, or who can only read.</p>}
+      <div className="row end">
+        <Button onClick={close}>Cancel</Button>
+        <Button variant="solid" icon={UserPlus} busyLabel="Creating" disabled={!picked.length} onClick={async () => {
+          const login = await call('sftp_add', { grants: picked, write });
+          if (login) added(login);
+        }}>Create user</Button>
+      </div>
+    </Modal>
   );
 }

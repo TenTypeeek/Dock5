@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Combo } from '../pickers.jsx';
 import { Download, FolderPlus, Save, Trash2, X } from 'lucide-react';
 import { invoke } from '../api.js';
 import { useApp, useLoad } from '../context.js';
@@ -44,7 +45,8 @@ export default function Settings() {
     }}>Save changes</Button></>}>
       <Card title="Connecting">
         <label className="field">Public IP or domain of this machine
-          <input value={form.public_address} onChange={set('public_address')} placeholder={found.data ? `Detected: ${found.data.detected}` : ''} /></label>
+          <Combo value={form.public_address} onChange={(public_address) => setForm((f) => ({ ...f, public_address }))} placeholder={found.data ? `Detected: ${found.data.detected}` : ''}
+            suggestions={(found.data?.all ?? []).map((ip) => ({ value: ip, note: ip === found.data.detected ? 'detected' : 'this machine' }))} /></label>
         <p className="dim small">Used in the connect command and in the details you give SFTP users. Fill it in if players are outside your network, or if the machine is behind a router or a virtual machine's NAT.</p>
       </Card>
       <div className="split-row even">

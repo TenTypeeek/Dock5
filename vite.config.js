@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 // so that installing on a server needs no Node.
 export default defineConfig({
   root: 'ui',
-  base: './',
+  base: '/',
   plugins: [react()],
   build: {
     outDir: 'dist',

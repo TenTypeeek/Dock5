@@ -1,6 +1,6 @@
 // The selected server's own page.
 import { useEffect, useState } from 'react';
-import { Copy, FolderOpen, Shuffle, ShieldCheck } from 'lucide-react';
+import { CircleHelp, Copy, FolderOpen, Shuffle, ShieldCheck } from 'lucide-react';
 import { invoke, listen } from '../api.js';
 import { outcomes, useApp, useLoad } from '../context.js';
 import { Bars, MiniBars } from '../charts.jsx';
@@ -12,7 +12,7 @@ import { Bone, SkeletonRows } from '../loading.jsx';
 import { Button, Empty, Page } from '../ui.jsx';
 
 export default function Home() {
-  const { server, profiles, profilesReady, status, perf, history, call, ask, toast, reload, go, register, refreshProfiles } = useApp();
+  const { server, profiles, profilesReady, status, perf, history, call, ask, toast, reload, go, register, refreshProfiles, helpPorts } = useApp();
   const [setup, setSetup] = useState(null);
   const [feed, setFeed] = useState([]);
   const key = `fx:${server?.path}`;
@@ -50,6 +50,8 @@ export default function Home() {
     if (ports) {
       await reload();
       toast(`${running ? 'Restarted on new ports' : 'New ports'}: game ${ports[0]}, txAdmin ${ports[1]}`);
+      // The new ports are closed until the firewall and tunnel are told about them.
+      helpPorts();
     }
     refreshProfiles();
   };
@@ -93,6 +95,7 @@ export default function Home() {
           <div className="row">
             <Button variant="solid" icon={Copy} doneLabel="Copied" onClick={copy}>Copy</Button>
             <Button icon={Shuffle} busyLabel="Moving" onClick={rotate}>New ports</Button>
+            <Button variant="ghost" icon={CircleHelp} onClick={() => helpPorts()}>Not loading?</Button>
           </div>
         </section>
         <section className="tile half">

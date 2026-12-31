@@ -59,6 +59,48 @@ pub fn list(store: &Store, path: &str) -> R<Vec<Entry>> {
     Ok(entries)
 }
 
+/// The size of everything inside a folder. Links are not followed, so nothing is
+/// counted twice or from outside, and a huge tree stops at a limit.
+fn total(dir: &std::path::Path, left: &mut u32) -> u64 {
+    let mut sum = 0;
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if *left == 0 {
+            break;
+        }
+        *left -= 1;
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() {
+            sum += total(&entry.path(), left);
+        } else if kind.is_file() {
+            sum += entry.metadata().map_or(0, |m| m.len());
+        }
+    }
+    sum
+}
+
+#[derive(Serialize)]
+pub struct FolderSize {
+    name: String,
+    size: u64,
+    /// Too much to count, so the real size is larger.
+    partial: bool,
+}
+
+/// How big each folder in `path` is.
+pub fn sizes(store: &Store, path: &str) -> R<Vec<FolderSize>> {
+    let (_, dir) = inside(store, path)?;
+    let mut left = 200_000;
+    Ok(fs::read_dir(dir)
+        .map_err(err)?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| {
+            let size = total(&e.path(), &mut left);
+            Some(FolderSize { name: e.file_name().into_string().ok()?, size, partial: left == 0 })
+        })
+        .collect())
+}
+
 pub fn read(store: &Store, path: &str) -> R<String> {
     let (_, file) = inside(store, path)?;
     if fs::metadata(&file).map_err(err)?.len() > TEXT_LIMIT {

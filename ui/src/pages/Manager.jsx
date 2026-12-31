@@ -1,6 +1,6 @@
 // The file viewer: a folder tree beside the open folder or file.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, Copy, DatabaseZap, Download, File, FilePlus, Folder, FolderOpen, FolderPlus, Pencil, Save, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, Copy, DatabaseZap, LayoutGrid, List, Download, File, FilePlus, Folder, FolderOpen, FolderPlus, Pencil, Save, Trash2, Upload, X } from 'lucide-react';
 import { invoke } from '../api.js';
 import { useApp } from '../context.js';
 import { size } from '../format.js';
@@ -9,6 +9,14 @@ import { SkeletonRows } from '../loading.jsx';
 
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 const parent = (path) => path.split('/').slice(0, -1).join('/');
+/** New files with these names start with the usual contents. */
+const STARTERS = {
+  'fxmanifest.lua': "fx_version 'cerulean'\ngame 'gta5'\n\nclient_script 'client.lua'\nserver_script 'server.lua'\n",
+  'client.lua': '-- Runs on each player\'s game.\n',
+  'server.lua': '-- Runs on the server.\n',
+  'config.lua': 'Config = {}\n',
+};
+
 const kind = (name) => (/\.([a-z0-9]{1,5})$/i.exec(name)?.[1] ?? 'txt').toUpperCase();
 
 export default function Manager() {
@@ -17,6 +25,7 @@ export default function Manager() {
   const [expanded, setExpanded] = useState(() => new Set(['resources']));
   const [dir, setDir] = useState('resources');
   const [open, setOpen] = useState(null); // { path, text, saved }
+  const [mode, setMode] = useState(localStorage.getItem('dock5Files') ?? 'grid');
   const picker = useRef(null);
   const gutter = useRef(null);
   const parts = dir ? dir.split('/') : [];
@@ -37,6 +46,7 @@ export default function Manager() {
     reload: () => { Object.keys(folders).forEach((path) => fetch(path).catch(() => setFolders(({ [path]: gone, ...rest }) => rest))); },
   };
 
+  const show = (next) => { setMode(next); localStorage.setItem('dock5Files', next); };
   const leave = async () => !dirty || !!(await ask(`Discard your changes to ${open.path}?`, { confirm: 'Discard' }));
   const toggle = async (path) => {
     const next = new Set(expanded);
@@ -60,8 +70,13 @@ export default function Manager() {
     if (await call('fm_write', { path: open.path, text: open.text })) { setOpen({ ...open, saved: open.text }); toast('Saved'); list.reload(); }
   };
   const create = async (folder) => {
-    const name = await ask(`Name of the new ${folder ? 'folder' : 'file'} in ${dir || server.name}`, { input: '', confirm: 'Create' });
-    if (name && (await call('fm_create', { path: join(dir, name.trim()), dir: folder }))) list.reload();
+    const suggestions = folder ? ['client', 'server', 'shared', 'html', 'locales'] : Object.keys(STARTERS).map((value) => ({ value, note: 'with a starting point' }));
+    const name = await ask(`Name of the new ${folder ? 'folder' : 'file'} in ${dir || server.name}`, { input: '', suggestions, confirm: 'Create' });
+    if (!name) return;
+    const path = join(dir, name.trim());
+    if (!(await call('fm_create', { path, dir: folder }))) return;
+    if (!folder && STARTERS[name.trim()]) await call('fm_write', { path, text: STARTERS[name.trim()] });
+    list.reload();
   };
   const rename = async (entry) => {
     const name = await ask(`Rename ${entry.name} to`, { input: entry.name, confirm: 'Rename' });
@@ -91,13 +106,25 @@ export default function Manager() {
     list.reload();
   };
   const importSql = async (entry) => {
-    if (!(await ask(`Run ${entry.name} against the database "${server.db}"? It can overwrite existing tables.`, { confirm: 'Import' }))) return;
-    if (await call('fm_import', { db: server.db, path: join(dir, entry.name) })) toast('Import finished');
+    const names = await invoke('db_list').catch((e) => { toast(e, true); return null; });
+    if (!names) return;
+    const first = names.includes(server.db) ? [server.db, ...names.filter((n) => n !== server.db)] : names;
+    if (!first.length) return toast('There is no database to import into. Create one first.', true);
+    const db = await ask(`Run ${entry.name} against which database? It can overwrite existing tables.`, { choices: first.map((n) => ({ value: n, label: n })), confirm: 'Import' });
+    if (db && (await call('fm_import', { db, path: join(dir, entry.name) }))) toast(`Imported into ${db}`);
   };
-
   const copy = async () => {
     try { await navigator.clipboard.writeText(open.text); toast('File copied'); } catch { toast('Select the text and copy it.', true); }
   };
+
+  const actionsFor = (entry) => (
+    <>
+      {/\.sql$/i.test(entry.name) && <button type="button" className="icon-btn" title="Import into the database" aria-label={`Import ${entry.name} into the database`} onClick={() => importSql(entry)}><DatabaseZap size={14} /></button>}
+      {!entry.dir && <button type="button" className="icon-btn" title="Download" aria-label={`Download ${entry.name}`} onClick={() => download(entry)}><Download size={14} /></button>}
+      <button type="button" className="icon-btn" title="Rename" aria-label={`Rename ${entry.name}`} onClick={() => rename(entry)}><Pencil size={14} /></button>
+      <button type="button" className="icon-btn bad" title="Delete" aria-label={`Delete ${entry.name}`} onClick={() => remove(entry)}><Trash2 size={14} /></button>
+    </>
+  );
 
   const branch = (path, depth) => (folders[path] ?? []).map((entry) => {
     const full = join(path, entry.name);
@@ -150,6 +177,10 @@ export default function Manager() {
               {parts.map((part, i) => <li key={i}><button type="button" onClick={() => enter(parts.slice(0, i + 1).join('/'))}>{part}</button></li>)}
             </ol>
             <span className="dim">{list.data?.length ?? 0} items</span>
+            <span className="view-switch">
+              <button type="button" className="icon-btn" title="Cards" aria-label="Card view" aria-pressed={mode === 'grid'} onClick={() => show('grid')}><LayoutGrid size={15} /></button>
+              <button type="button" className="icon-btn" title="Details" aria-label="Details view" aria-pressed={mode === 'details'} onClick={() => show('details')}><List size={15} /></button>
+            </span>
           </>}
         </div>
 
@@ -164,6 +195,9 @@ export default function Manager() {
         ) : (
           <div className="listing">
             {!list.data && <SkeletonRows rows={6} />}
+            {mode === 'details' ? (
+              <Details entries={list.data ?? []} path={dir} open={(entry) => (entry.dir ? enter(join(dir, entry.name)) : openFile(join(dir, entry.name)))} actions={actionsFor} />
+            ) : (
             <ul className="files">
               {(list.data ?? []).map((entry) => (
                 <li key={entry.name} className="file-card">
@@ -172,15 +206,11 @@ export default function Manager() {
                     <b>{entry.name}</b>
                     <small>{entry.dir ? 'Folder' : size(entry.size)}</small>
                   </button>
-                  <div className="file-actions">
-                    {/\.sql$/i.test(entry.name) && server.db && <button type="button" className="icon-btn" title="Import into the database" aria-label={`Import ${entry.name} into the database`} onClick={() => importSql(entry)}><DatabaseZap size={14} /></button>}
-                    {!entry.dir && <button type="button" className="icon-btn" title="Download" aria-label={`Download ${entry.name}`} onClick={() => download(entry)}><Download size={14} /></button>}
-                    <button type="button" className="icon-btn" title="Rename" aria-label={`Rename ${entry.name}`} onClick={() => rename(entry)}><Pencil size={14} /></button>
-                    <button type="button" className="icon-btn bad" title="Delete" aria-label={`Delete ${entry.name}`} onClick={() => remove(entry)}><Trash2 size={14} /></button>
-                  </div>
+                  <div className="file-actions">{actionsFor(entry)}</div>
                 </li>
               ))}
             </ul>
+            )}
             {list.data && !list.data.length && <p className="dim pad">This folder is empty. Drop files here to upload them.</p>}
           </div>
         )}
@@ -197,5 +227,56 @@ function FileArt({ entry }) {
       <i /><i /><i />
       <em>{kind(entry.name)}</em>
     </span>
+  );
+}
+
+const typeOf = (entry) => (entry.dir ? 'Folder' : `${kind(entry.name)} file`);
+const when = (seconds) => (seconds ? new Date(seconds * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const COLUMNS = [['name', 'Name'], ['modified', 'Date modified'], ['type', 'Type'], ['size', 'Size']];
+
+/** A table with when each thing changed, what it is and how big, folders included. */
+function Details({ entries, path, open, actions }) {
+  const [sizes, setSizes] = useState({});
+  const [sort, setSort] = useState({ by: 'name', down: false });
+  const names = entries.map((e) => e.name).join('/');
+  // Counting folders can take a while, so the table shows first and the sizes arrive after.
+  useEffect(() => {
+    let live = true;
+    invoke('fm_sizes', { path }).then((found) => live && setSizes(Object.fromEntries(found.map((f) => [f.name, f]))), () => live && setSizes(null));
+    return () => { live = false; };
+  }, [path, names]);
+
+  const sizeOf = (e) => (e.dir ? sizes?.[e.name]?.size : e.size);
+  const value = { name: (e) => e.name.toLowerCase(), modified: (e) => e.modified, type: (e) => typeOf(e), size: (e) => sizeOf(e) ?? -1 }[sort.by];
+  // Folders stay together at the top, as in Explorer.
+  const sorted = [...entries].sort((a, b) => b.dir - a.dir || (value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0) * (sort.down ? -1 : 1));
+
+  return (
+    <table className="details">
+      <thead><tr>
+        {COLUMNS.map(([id, label]) => (
+          <th key={id} aria-sort={sort.by === id ? (sort.down ? 'descending' : 'ascending') : undefined} className={id === 'size' ? 'right' : ''}>
+            <button type="button" onClick={() => setSort((s) => ({ by: id, down: s.by === id && !s.down }))}>
+              {label}{sort.by === id && (sort.down ? <ArrowDown size={13} /> : <ArrowUp size={13} />)}
+            </button>
+          </th>
+        ))}
+        <th />
+      </tr></thead>
+      <tbody>
+        {sorted.map((entry) => (
+          <tr key={entry.name}>
+            <td><button type="button" className="entry" onClick={() => open(entry)}>{entry.dir ? <Folder size={16} /> : <File size={16} />}{entry.name}</button></td>
+            <td className="dim nowrap">{when(entry.modified)}</td>
+            <td className="dim nowrap">{typeOf(entry)}</td>
+            <td className="right">
+              {sizeOf(entry) === undefined ? <span className="dim">{sizes === null ? 'Unknown' : 'Counting…'}</span>
+                : `${entry.dir && sizes?.[entry.name]?.partial ? 'over ' : ''}${size(sizeOf(entry))}`}
+            </td>
+            <td className="right">{actions(entry)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

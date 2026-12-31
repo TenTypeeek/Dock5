@@ -3,13 +3,16 @@
 
 use crate::settings::Settings;
 use serde::Serialize;
-use std::net::UdpSocket;
+use std::net::{IpAddr, UdpSocket};
+use sysinfo::Networks;
 
 #[derive(Serialize)]
 pub struct Address {
     /// What to show: the one set in Settings, otherwise the detected one.
     address: String,
     detected: String,
+    /// Every IPv4 address of this machine, to choose from.
+    all: Vec<String>,
 }
 
 /// The address of the network card that faces the internet. Connecting a UDP
@@ -30,7 +33,17 @@ pub fn get(s: &Settings) -> Address {
     let detected = detect();
     let set = s.public_address.trim();
     let address = if set.is_empty() || !valid(set) { detected.clone() } else { set.to_string() };
-    Address { address, detected }
+    let mut all: Vec<String> = Networks::new_with_refreshed_list()
+        .iter()
+        .flat_map(|(_, card)| card.ip_networks())
+        .filter_map(|network| match network.addr {
+            IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_link_local() => Some(ip.to_string()),
+            _ => None,
+        })
+        .collect();
+    all.sort();
+    all.dedup();
+    Address { address, detected, all }
 }
 
 #[cfg(test)]

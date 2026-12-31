@@ -14,6 +14,7 @@ mod files;
 mod manage;
 mod mcp;
 mod perf;
+mod pickers;
 mod ports;
 mod profile;
 mod services;
@@ -180,6 +181,7 @@ impl App {
             "fx_builds" => out(builds::list(self)?),
             "add_server" => out(setup::add_server(self, arg(&a, "folder")?)?),
             "fm_list" => out(explorer::list(store, &arg::<String>(&a, "path")?)?),
+            "fm_sizes" => out(explorer::sizes(store, &arg::<String>(&a, "path")?)?),
             "fm_read" => out(explorer::read(store, &arg::<String>(&a, "path")?)?),
             "fm_write" => out(explorer::write(store, &arg::<String>(&a, "path")?, &arg::<String>(&a, "text")?)?),
             "fm_create" => out(explorer::create(store, &arg::<String>(&a, "path")?, arg(&a, "dir")?)?),
@@ -203,6 +205,13 @@ impl App {
             "winscp_open" => out(files::winscp(self)?),
             "status" => out(services::status(self)),
             "changes" => out(changes::list(self)),
+            "ports_state" => {
+                let s = store.get();
+                let server = s.server()?;
+                out(serde_json::json!({ "game": services::port_open(server.port), "txadmin": services::port_open(server.txa_port) }))
+            }
+            "known_players" => out(pickers::known_players(self)?),
+            "browse" => out(pickers::browse(&arg::<String>(&a, "path")?)?),
             "logs" => {
                 let mut service: String = arg(&a, "service")?;
                 if service == "database" {

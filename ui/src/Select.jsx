@@ -92,7 +92,7 @@ export default function Select({ value, options, onChange, disabled, className =
             </div>
           ))}
         </div>,
-        document.body,
+        button.current.closest('dialog') ?? document.body,
       )}
     </>
   );

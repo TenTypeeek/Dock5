@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch Dock5's txAdmin ports
+
+[Path]
+PathChanged=/var/lib/dock5/data/web_ports
+
+[Install]
+WantedBy=multi-user.target

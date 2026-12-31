@@ -4,13 +4,15 @@ import { Anchor, Database, Layers, Loader2, PenLine, Server, ShieldCheck } from 
 import { invoke, web } from './api.js';
 import { useApp } from './context.js';
 import { Button } from './ui.jsx';
+import { tunnelled, txAdminLink } from './PortHelp.jsx';
 
 export function useTxAdmin() {
-  const { call } = useApp();
+  const { call, helpPorts, me } = useApp();
   return (state) => {
     if (!web) return call('open_txadmin');
-    const link = state.pin && !state.registered ? `/addMaster/pin#${state.pin}` : '';
-    window.open(`http://${location.hostname}:${state.port}${link}`, '_blank', 'noopener');
+    // Through a tunnel a port that was never forwarded just shows an empty page, so say so first, once per port.
+    if (tunnelled && !localStorage.getItem(`dock5Tunnel:${state.port}`)) helpPorts(state);
+    else window.open(txAdminLink(state, me?.txadminOffset), '_blank', 'noopener');
     return undefined;
   };
 }

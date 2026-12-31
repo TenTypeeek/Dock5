@@ -17,7 +17,7 @@ export default function ServerSettings() {
 }
 
 function Form({ server }) {
-  const { profiles, status, call, ask, toast, reload, refreshProfiles } = useApp();
+  const { profiles, status, call, ask, toast, reload, refreshProfiles, helpPorts } = useApp();
   const [form, setForm] = useState(() => fields(server));
   const builds = useLoad(() => invoke('fx_builds'), []);
   const running = !!status.fxserver.running;
@@ -38,6 +38,7 @@ function Form({ server }) {
     await reload();
     refreshProfiles();
     toast(running && needsRestart ? 'Saved and restarted' : 'Saved');
+    if (before.port !== changes.port || before.txa_port !== changes.txa_port) helpPorts();
   };
 
   return (
@@ -71,13 +72,21 @@ function Form({ server }) {
           {builds.error && <p className="warning">{builds.error}</p>}
           <p className="dim small">A version you have not used yet is downloaded when you save. Each server can run a different one.</p>
         </Card>
-        <Card title="Ports" action={<Button variant="ghost" icon={Shuffle} onClick={() => setForm((f) => ({ ...f, port: 30200 + Math.floor(Math.random() * 800), txa_port: 40200 + Math.floor(Math.random() * 800) }))}>Random</Button>}>
+        <Card title="Ports" note="New ports have to be opened in your firewall and SSH tunnel" action={<Button variant="ghost" icon={Shuffle} onClick={() => setForm((f) => ({ ...f, port: 30200 + Math.floor(Math.random() * 800), txa_port: 40200 + Math.floor(Math.random() * 800) }))}>Random</Button>}>
           <label className="field">Game port (players)<input type="number" min="1024" max="65535" value={form.port} onChange={set('port')} /></label>
           <label className="field">txAdmin port<input type="number" min="1024" max="65535" value={form.txa_port} onChange={set('txa_port')} /></label>
           <p className="dim small">After a change, update firewall rules and SSH tunnels that used the old ports.</p>
+          <div><Button onClick={() => helpPorts()}>Show the commands</Button></div>
         </Card>
         <Card title="Limits">
-          <label className="field">Most player slots txAdmin may allow (0 for no limit)<input type="number" min="0" max="2048" value={form.max_slots} onChange={set('max_slots')} /></label>
+          <div className="field">Most player slots txAdmin may allow
+            <div className="presets">
+              {[0, 32, 48, 64, 128, 256, 512].map((n) => (
+                <button type="button" key={n} aria-pressed={Number(form.max_slots) === n} onClick={() => setForm((f) => ({ ...f, max_slots: n }))}>{n || 'No limit'}</button>
+              ))}
+              <input type="number" min="0" max="2048" aria-label="Other slot limit" value={form.max_slots} onChange={set('max_slots')} />
+            </div>
+          </div>
           <p className="dim small">The slot count itself, the hostname and everything else in the game are set in txAdmin.</p>
           <p className="dim small path">Folder: {server.path}<br />Database: {server.db || 'none'}</p>
         </Card>

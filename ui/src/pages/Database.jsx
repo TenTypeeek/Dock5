@@ -6,6 +6,7 @@ import {
 import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import Select from '../Select.jsx';
+import { Combo } from '../pickers.jsx';
 import { size } from '../format.js';
 import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 import { SkeletonCard, SkeletonRows } from '../loading.jsx';
@@ -17,6 +18,49 @@ const name = (value) => `\`${value.replaceAll('`', '``')}\``;
 const literal = (value) => `'${value.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
 /** Query results come back as columns and rows; this turns each row into an object. */
 const records = (grid) => (grid?.rows ?? []).map((row) => Object.fromEntries(grid.columns.map((c, i) => [c, row[i]])));
+
+/** The fixed answers a column accepts, if its type has only a few. */
+function fixedValues(type) {
+  const list = /^(?:enum|set)\((.*)\)$/i.exec(String(type));
+  if (list) return [...list[1].matchAll(/'((?:[^']|'')*)'/g)].map((m) => m[1].replaceAll("''", "'"));
+  return /^(tinyint\(1\)|bool)/i.test(String(type)) ? ['0', '1'] : null;
+}
+
+/** "Now" in the form a date or time column takes. */
+function now(type) {
+  const t = String(type).toLowerCase();
+  const d = new Date();
+  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString();
+  if (t.startsWith('datetime') || t.startsWith('timestamp')) return local.slice(0, 19).replace('T', ' ');
+  if (t.startsWith('date')) return local.slice(0, 10);
+  if (t.startsWith('time')) return local.slice(11, 19);
+  return null;
+}
+
+/** Values the column already holds, most common first, to pick from. */
+async function existing(db, table, column) {
+  const sql = `SELECT ${name(column)} AS v, COUNT(*) AS n FROM ${name(table)} WHERE ${name(column)} IS NOT NULL GROUP BY ${name(column)} ORDER BY n DESC LIMIT 50`;
+  const [grid] = await invoke('db_query', { db, sql });
+  return grid.rows.map((r) => String(r[0])).filter((v) => v.length <= 200);
+}
+
+/** A value box for one column: a list for fixed types, otherwise suggestions from the table. */
+function ValueInput({ db, table, column, type, value, onChange, disabled, placeholder }) {
+  const [seen, setSeen] = useState(null);
+  const fixed = fixedValues(type);
+  const label = `Value of ${column}`;
+  if (fixed) {
+    return <Select label={label} disabled={disabled} value={value} onChange={onChange}
+      options={[{ value: '', label: placeholder || 'Choose' }, ...fixed.map((v) => ({ value: v, label: v }))]} />;
+  }
+  const stamp = now(type);
+  return (
+    <span className="cell-tools" onFocus={() => { if (seen === null) { setSeen([]); existing(db, table, column).then(setSeen, () => {}); } }}>
+      <Combo className="fill" aria-label={label} value={value} onChange={onChange} disabled={disabled} placeholder={placeholder} suggestions={seen ?? []} />
+      {stamp && <button type="button" className="link" disabled={disabled} onClick={() => onChange(now(type))}>Now</button>}
+    </span>
+  );
+}
 
 export default function Database() {
   const { call, server, status, route } = useApp();
@@ -214,6 +258,7 @@ function useTableActions(db, after) {
 
 function Browse({ db, table }) {
   const { call, ask } = useApp();
+  const info = useColumns(db, table);
   const [page, setPage] = useState(0);
   const rows = useLoad(() => invoke('db_rows', { db, table, page }), [db, table, page]);
   const data = rows.data;
@@ -223,7 +268,12 @@ function Browse({ db, table }) {
   const keyOf = (row) => data.keys.map((k) => [k, String(row[data.grid.columns.indexOf(k)])]);
   const edit = async (row, i) => {
     const column = data.grid.columns[i];
-    const value = await ask(`${table}.${column}\nType NULL for an empty value.`, { input: row[i] === null ? 'NULL' : String(row[i]), confirm: 'Save' });
+    const meta = records(info.data?.[0]).find((c) => c.Field === column);
+    const current = row[i] === null ? 'NULL' : String(row[i]);
+    const fixed = meta && fixedValues(meta.Type);
+    const options = fixed ? { choices: [...new Set([current, ...fixed, ...(meta.Null === 'YES' ? ['NULL'] : [])])].map((v) => ({ value: v, label: v })) }
+      : { input: current, suggestions: [...new Set([...(await existing(db, table, column).catch(() => [])), ...(now(meta?.Type) ? [now(meta.Type)] : []), ...(meta?.Null === 'YES' ? ['NULL'] : [])])] };
+    const value = await ask(fixed ? `${table}.${column}` : `${table}.${column}\nType NULL for an empty value.`, { ...options, confirm: 'Save' });
     if (value === null) return;
     if (await call('db_update', { db, table, key: keyOf(row), column, value: value === 'NULL' ? null : value })) rows.reload();
   };
@@ -298,6 +348,39 @@ function Results({ results }) {
   )) ?? null;
 }
 
+const QUERIES = [
+  ['Show rows', (t) => `SELECT * FROM ${t} LIMIT 50;`],
+  ['Count', (t) => `SELECT COUNT(*) FROM ${t};`],
+  ['Find', (t, c) => `SELECT * FROM ${t} WHERE ${c} = '' LIMIT 50;`],
+  ['Change', (t, c, k) => `UPDATE ${t} SET ${c} = '' WHERE ${k} = '';`],
+  ['Delete', (t, c, k) => `DELETE FROM ${t} WHERE ${k} = '';`],
+];
+
+/** Writes the usual queries for a chosen table, and drops column names into the box. */
+function QueryBuilder({ db, table, setSql }) {
+  const tables = useLoad(() => invoke('db_tables', { db }), [db]);
+  const [chosen, setChosen] = useState(table);
+  const target = chosen || tables.data?.[0] || '';
+  const info = useLoad(() => (target ? invoke('db_query', { db, sql: `SHOW COLUMNS FROM ${name(target)}` }) : Promise.resolve(null)), [db, target]);
+  const columns = records(info.data?.[0]);
+  if (!target) return null;
+  const key = columns.find((c) => c.Key === 'PRI')?.Field ?? columns[0]?.Field;
+  const other = columns.find((c) => c.Field !== key)?.Field ?? key;
+  return (
+    <div className="stack">
+      <div className="row">
+        {!table && <Select label="Table" value={target} onChange={setChosen} options={tables.data.map((t) => ({ value: t, label: t }))} />}
+        <div className="presets">
+          {QUERIES.map(([label, build]) => <button type="button" key={label} disabled={!columns.length} onClick={() => setSql(build(name(target), name(String(other)), name(String(key))))}>{label}</button>)}
+        </div>
+      </div>
+      <div className="presets" aria-label="Insert a column name">
+        {columns.map((c) => <button type="button" key={c.Field} onClick={() => setSql((q) => `${q}${q && !q.endsWith(' ') ? ' ' : ''}${name(String(c.Field))}`)}>{c.Field}</button>)}
+      </div>
+    </div>
+  );
+}
+
 function Sql({ db, table, reload }) {
   const { call, ask } = useApp();
   const [sql, setSql] = useState(table ? `SELECT * FROM ${name(table)} LIMIT 50;` : '');
@@ -312,6 +395,7 @@ function Sql({ db, table, reload }) {
   };
   return (
     <>
+      <QueryBuilder db={db} table={table} setSql={setSql} />
       <textarea className="query" value={sql} spellCheck="false" aria-label={`SQL query on ${db}`} placeholder="SELECT * FROM users LIMIT 50;"
         onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => e.ctrlKey && e.key === 'Enter' && run()} />
       <div className="row"><span className="dim">Runs on {db}. Ctrl+Enter runs it.</span><span className="grow" /><Button variant="solid" icon={Play} busyLabel="Running" onClick={run}>Go</Button></div>
@@ -353,7 +437,7 @@ function Find({ db, table }) {
             <tr key={c.Field}>
               <td><b>{c.Field}</b></td><td className="dim">{c.Type}</td>
               <td><Select label={`How to match ${c.Field}`} value={terms[c.Field]?.op ?? 'LIKE %…%'} onChange={(op) => set(c.Field, { op })} options={OPERATORS.map(([value, label]) => ({ value, label }))} /></td>
-              <td><input aria-label={`Value of ${c.Field}`} value={terms[c.Field]?.value ?? ''} disabled={terms[c.Field]?.op === 'IS NULL'} onChange={(e) => set(c.Field, { value: e.target.value })} /></td>
+              <td><ValueInput db={db} table={table} column={String(c.Field)} type={c.Type} value={terms[c.Field]?.value ?? ''} disabled={terms[c.Field]?.op === 'IS NULL'} onChange={(value) => set(c.Field, { value })} placeholder={fixedValues(c.Type) ? 'Any' : ''} /></td>
             </tr>
           ))}
         </tbody></table>
@@ -387,8 +471,8 @@ function Insert({ db, table, openTable }) {
           <tr key={c.Field}>
             <td><b>{c.Field}</b></td><td className="dim">{c.Type}</td>
             <td>{c.Null === 'YES' && <input type="checkbox" aria-label={`${c.Field} is NULL`} checked={!!values[c.Field]?.empty} onChange={(e) => set(c.Field, { empty: e.target.checked })} />}</td>
-            <td><input className="fill" aria-label={`Value of ${c.Field}`} disabled={values[c.Field]?.empty} placeholder={c.Extra === 'auto_increment' ? 'Automatic' : c.Default === null ? '' : `Default: ${c.Default}`}
-              value={values[c.Field]?.text ?? ''} onChange={(e) => set(c.Field, { text: e.target.value })} /></td>
+            <td><ValueInput db={db} table={table} column={String(c.Field)} type={c.Type} value={values[c.Field]?.text ?? ''} disabled={values[c.Field]?.empty} onChange={(text) => set(c.Field, { text })}
+              placeholder={c.Extra === 'auto_increment' ? 'Automatic' : c.Default === null ? '' : `Default: ${c.Default}`} /></td>
           </tr>
         ))}
       </tbody></table>

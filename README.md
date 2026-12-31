@@ -4,12 +4,14 @@ A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaD
 
 - **Server picker**: every server at a glance when Dock5 opens, then a home page for the one you choose, with its logo, players and load.
 - **Get anywhere from anywhere**: a sidebar with a server switcher, Start and Stop in the header of every screen, and Ctrl+K to search screens across all servers.
+- **Pick instead of type**: SFTP folders are ticked in a tree, AI players chosen from those txAdmin has seen, database values suggested from the table, and the web panel browses the machine for paths.
+- **Port help**: after a port change, or from "Not loading?", it shows whether the server is listening and the firewall and SSH tunnel commands for the current ports.
 - **Load meter**: one number from 0 to 100 for how close the machine is to full, from processor, memory and disk. It measures the machine, not the server's tick time.
 - **Timeline**: files, settings, databases and users changed through Dock5. Changes made elsewhere (WinSCP, SFTP users, txAdmin) are not listed.
 - **txAdmin stays in charge**: Dock5 creates folders and databases and starts, stops and watches servers. Setup, the console and server settings are txAdmin's.
 - **Multiple servers**: each gets random game, txAdmin and database ports. Databases can also be merged onto one port.
 - **Database**: laid out like phpMyAdmin: browse, structure, SQL, search, insert, export and import. The manager deletes unused databases.
-- **Files**: a folder tree beside file cards and an editor, WinSCP, and SFTP accounts limited to chosen folders.
+- **Files**: a folder tree beside cards or a details table (date, type, size including folders), an editor, WinSCP, and SFTP accounts limited to chosen folders.
 - **Attack warning**: flags incoming traffic that looks like a flood. It only warns; blocking is your host's or firewall's job.
 - **Logos**: taken from the server, or upload your own.
 - **Server settings**: name, FXServer version per server, ports, slot limit and start with Dock5. Changes that need it restart the server.
@@ -17,6 +19,10 @@ A server toolbox for FiveM developers: an XAMPP built around FXServer and MariaD
 - **AI access**: an MCP endpoint for assistants such as Claude, read-only unless you allow changes. It can also add [fivem-mcp](https://github.com/juliantsu/fivem-mcp) to a server.
 
 ## Windows desktop app
+
+Run the installer, `Dock5_0.1.0_x64-setup.exe`. It is not code-signed, so Windows SmartScreen asks first: choose More info, then Run anyway. The desktop app has no accounts.
+
+To build it yourself (the installer lands in `target/release/bundle/nsis`):
 
 Needs Node, Rust and the Visual Studio C++ build tools.
 
@@ -40,7 +46,17 @@ Install straight from GitHub by running this on the server:
 curl -fsSL https://raw.githubusercontent.com/TenTypeeek/Dock5/main/linux/get.sh | sudo bash
 ```
 
-It downloads Dock5 to `/opt/dock5-src`, installs MariaDB and Rust, builds it, and runs it as the `dock5` service under its own user. Run the same command again to update.
+It downloads Dock5 to `/opt/dock5-src`, installs MariaDB, Rust and the Caddy web server, builds it, and runs it as the `dock5` service under its own user. It ends by printing the address and the **setup key**. Run the same command again to update.
+
+With a domain pointed at the server you get a trusted certificate and passkeys:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TenTypeeek/Dock5/main/linux/get.sh | sudo DOCK5_DOMAIN=panel.example.com bash
+```
+
+- Without a domain the panel is at `https://<server IP>` with a self-made certificate, so the browser warns once and passkeys are not offered. `DOCK5_IP=` sets the address if the detected one is wrong.
+- `DOCK5_LOCAL=1` opens no ports; reach it through `ssh -L 4500:127.0.0.1:4500`.
+- Open ports 80, 443 and 60200-61000 (txAdmin over HTTPS) at your hosting provider or router. The installer opens them in ufw if it is on.
 
 To read the scripts before running them, clone instead:
 
@@ -50,16 +66,16 @@ cd Dock5
 sudo bash linux/install.sh
 ```
 
-The panel listens on 127.0.0.1 only. Open an SSH tunnel from your PC, then visit http://localhost:4500 and sign in with the token the installer prints:
+### Accounts
 
-```powershell
-ssh -L 4500:127.0.0.1:4500 YOUR_USER@YOUR_SERVER_IP
-```
+- The first visit asks for the setup key and creates the **owner** account: username, password and, if you like, a picture.
+- The owner adds users under Account. Dock5 makes up their username and password; they need no key. They can do everything except manage accounts, which includes changing server files, so only add people you trust.
+- Anyone can add a passkey (Windows Hello, phone or security key) on a domain name.
+- Forgot the owner password: delete `/var/lib/dock5/data/accounts.json`, restart `dock5`, and set up again with the key in `/var/lib/dock5/data/token`.
+- Every screen has its own address, such as `/alpha-city/database`.
 
-- Anyone with the token controls everything the `dock5` user can. It is stored in `/var/lib/dock5/data/token`.
-- Do not expose the port to the internet without HTTPS in front of it.
 - New servers live in `/opt/dock5/servers/<database name>`. Existing server folders must be owned by `dock5`.
-- Each server has random ports, shown in Dock5. Add `-L PORT:127.0.0.1:PORT` to the tunnel for a txAdmin port, open game ports in your firewall, and keep txAdmin ports closed.
+- Each server has random ports, shown in Dock5. Open game ports (TCP and UDP) in your firewall.
 - Dock5 runs its own databases, next to Ubuntu's MariaDB service on 3306.
 - Logs: `journalctl -u dock5`.
 

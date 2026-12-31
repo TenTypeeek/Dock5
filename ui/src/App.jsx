@@ -5,8 +5,15 @@ import { AppContext, outcomes } from './context.js';
 import { ProgressCard, TopBar, track } from './loading.jsx';
 import Guide from './Guide.jsx';
 import Mark from './Mark.jsx';
+import SignIn from './SignIn.jsx';
+import { auth } from './auth.js';
+import { parse, pathFor } from './router.js';
+import Account from './pages/Account.jsx';
 import { Header, Palette, Sidebar, firstView } from './Shell.jsx';
 import Tooltips from './Tooltip.jsx';
+import PortHelp from './PortHelp.jsx';
+import Select from './Select.jsx';
+import { Combo, PathBrowser } from './pickers.jsx';
 import Ai from './pages/Ai.jsx';
 import Boot from './pages/Boot.jsx';
 import Console from './pages/Console.jsx';
@@ -18,13 +25,16 @@ import Settings from './pages/Settings.jsx';
 import ServerSettings from './pages/ServerSettings.jsx';
 import Timeline from './Activity.jsx';
 
-const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline };
+const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account };
 const SAMPLES = 90;
 const REFRESH = 5000;
 
 export default function App() {
   const [ready, setReady] = useState(false);
   const [signIn, setSignIn] = useState(null);
+  // Who is signed in to the web panel; the desktop app has no accounts.
+  const [me, setMe] = useState(null);
+  const [routed, setRouted] = useState(false);
   const [route, setRoute] = useState({ page: 'home', view: '' });
   const go = useCallback((page, view) => setRoute({ page, view: view ?? firstView(page) }), []);
   const [collapsed, setCollapsed] = useState(localStorage.getItem('dock5Sidebar') === 'small');
@@ -45,6 +55,8 @@ export default function App() {
   const [toasts, setToasts] = useState([]);
   const [progress, setProgress] = useState('');
   const [question, setQuestion] = useState(null);
+  const [browsing, setBrowsing] = useState(null);
+  const [portHelp, setPortHelp] = useState(null);
   const [guide, setGuide] = useState(null);
   const [theme, setTheme] = useState(localStorage.getItem('dock5Theme') ?? 'dark');
   const [notes, setNotes] = useState([]);
@@ -95,17 +107,20 @@ export default function App() {
     localStorage.setItem('dock5Theme', theme);
   }, [theme]);
 
+  const reloadMe = useCallback(() => (web ? auth('state').then(setMe).catch(() => {}) : undefined), []);
+
   useEffect(() => {
     onSignIn((done) => setSignIn(() => done));
     const stop = listen('progress', (m) => setProgress(m === 'Done' ? '' : m));
     (async () => {
       setLinux((await invoke('platform')) === 'linux');
       const s = await reload();
+      await reloadMe();
       setReady(true);
       if (!s.servers.length && !localStorage.getItem('dock5Welcomed')) setGuide('welcome');
     })().catch((e) => toast(e, true));
     return stop;
-  }, [reload, toast]);
+  }, [reload, toast, reloadMe]);
 
   // Status and machine figures, every two seconds.
   useEffect(() => {
@@ -183,9 +198,10 @@ export default function App() {
     return !!ok;
   }, [call, reload]);
 
+  // The desktop app has the system's own dialog; the web panel browses the server.
   const pick = useCallback((options) => (web
-    ? ask(`Path on the server to the ${options.directory ? 'folder' : 'file'}`, { input: '' })
-    : openDialog(options)), [ask]);
+    ? new Promise((resolve) => setBrowsing({ directory: !!options.directory, extensions: options.filters?.[0]?.extensions, resolve }))
+    : openDialog(options)), []);
 
   useEffect(() => { localStorage.setItem('dock5Sidebar', collapsed ? 'small' : 'wide'); }, [collapsed]);
   useEffect(() => {
@@ -201,26 +217,54 @@ export default function App() {
   const toggleTheme = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), []);
   const allServers = useCallback(() => setBooting(true), []);
 
+  // Web panel: the address follows the screen, and the screen follows the address.
+  const wanted = useRef(null);
+  const latest = useRef(settings);
+  latest.current = settings;
+  const follow = useCallback(() => {
+    const found = parse(location.pathname, latest.current.servers);
+    setBooting(!found);
+    if (!found) return;
+    setRoute(found.route);
+    if (found.index !== undefined && found.index !== latest.current.active) {
+      wanted.current = found.index;
+      selectServer(found.index);
+    }
+  }, [selectServer]);
+  useEffect(() => {
+    if (!web || !ready || !settings || routed) return;
+    if (location.pathname !== '/') follow();
+    setRouted(true);
+  }, [ready, settings, routed, follow]);
+  useEffect(() => {
+    if (!routed) return undefined;
+    addEventListener('popstate', follow);
+    return () => removeEventListener('popstate', follow);
+  }, [routed, follow]);
+  useEffect(() => {
+    if (!routed) return;
+    // Wait for a server switch asked for by the address to take effect.
+    if (wanted.current !== null) {
+      if (settings.active !== wanted.current) return;
+      wanted.current = null;
+    }
+    const path = booting ? '/' : pathFor(route, settings.servers, settings.active);
+    // `history` here is the chart data, so the browser's is named in full.
+    if (path !== location.pathname) window.history.pushState(null, '', path);
+  }, [routed, route, booting, settings]);
+
   const context = useMemo(() => ({
     settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer,
-    go, route,
+    go, route, me, reloadMe,
     profiles,
     profilesReady,
     refreshProfiles,
     register: () => setGuide('register'),
-  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, go, route, profiles, profilesReady, refreshProfiles]);
+    helpPorts: (txadmin) => setPortHelp({ txadmin }),
+  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, go, route, me, reloadMe, profiles, profilesReady, refreshProfiles]);
 
   if (signIn) {
-    return (
-      <div className="overlay">
-        <form className="sheet" onSubmit={(e) => { e.preventDefault(); const done = signIn; setSignIn(null); done(e.target.token.value); }}>
-          <Mark size="big" />
-          <h2>Sign in to Dock5</h2>
-          <input name="token" type="password" placeholder="Access token" required autoFocus />
-          <button type="submit" className="btn solid wide">Sign in</button>
-        </form>
-      </div>
-    );
+    return <SignIn done={() => { const done = signIn; setSignIn(null); done(); reloadMe(); }} />;
   }
   if (!ready) {
     return <div className="splash" aria-busy="true" aria-label="Starting Dock5"><Mark size="huge" /><i /></div>;
@@ -236,6 +280,8 @@ export default function App() {
     )}
     {guide && <Guide step={guide} setStep={(step) => { setGuide(step); if (!step) refreshProfiles(); }} />}
     {question && <Question {...question} close={(value) => { question.resolve(value); setQuestion(null); }} />}
+    {browsing && <PathBrowser {...browsing} done={(path) => { browsing.resolve(path); setBrowsing(null); }} />}
+    {portHelp && <PortHelp {...portHelp} close={() => setPortHelp(null)} />}
     <TopBar />
     <Tooltips />
     {progress && <ProgressCard message={progress} />}
@@ -273,14 +319,19 @@ export default function App() {
   );
 }
 
-function Question({ message, input, confirm = 'OK', close }) {
+/** A question, answered by typing (with suggestions) or by choosing from a list. */
+function Question({ message, input, suggestions, choices, confirm = 'OK', close }) {
   const ref = useRef(null);
+  const [value, setValue] = useState(input ?? choices?.[0]?.value);
   useEffect(() => { ref.current.showModal(); }, []);
   return (
     <dialog ref={ref} onCancel={(e) => { e.preventDefault(); close(null); }}>
-      <form onSubmit={(e) => { e.preventDefault(); close(input === undefined ? true : e.target.value.value); }}>
+      <form onSubmit={(e) => { e.preventDefault(); close(input === undefined && !choices ? true : value); }}>
         <p>{message}</p>
-        {input !== undefined && <input name="value" defaultValue={input} autoFocus />}
+        {choices ? <Select label={message} value={value} onChange={setValue} options={choices} />
+          : input !== undefined && (suggestions
+            ? <Combo autoFocus value={value} onChange={setValue} suggestions={suggestions} aria-label={message} />
+            : <input value={value} onChange={(e) => setValue(e.target.value)} aria-label={message} autoFocus />)}
         <div className="row end">
           <button type="button" className="btn outline" onClick={() => close(null)}>Cancel</button>
           <button type="submit" className="btn solid">{confirm}</button>

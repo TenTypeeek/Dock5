@@ -9,6 +9,8 @@ Group=dock5
 Environment=DOCK5_DATA=/var/lib/dock5/data
 Environment=DOCK5_LISTEN=127.0.0.1:4500
 Environment=DOCK5_SERVERS=/opt/dock5/servers
+# Set by install.sh when the panel is open over HTTPS.
+EnvironmentFile=-/etc/dock5/panel.env
 WorkingDirectory=/var/lib/dock5
 ExecStart=/opt/dock5/dock5-server
 # Dock5 stops FXServer and MariaDB itself; systemd only steps in if that takes too long.

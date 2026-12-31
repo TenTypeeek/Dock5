@@ -4,22 +4,14 @@ export const web = !tauri;
 
 export const openDialog = (options) => tauri.core.invoke('plugin:dialog|open', { options });
 
-// A sign-in link carries the token after '#', which browsers never send to the server.
-const fromLink = new URLSearchParams(location.hash.slice(1)).get('token');
-if (fromLink) {
-  sessionStorage.setItem('token', fromLink);
-  history.replaceState(null, '', location.pathname);
-}
-
-// The app shows a sign-in screen and calls back with the token.
-let askToken = null;
+// The app shows a sign-in screen and calls back once the session cookie is set.
+let askSignIn = null;
 let waiting = null;
-export const onSignIn = (handler) => { askToken = handler; };
+export const onSignIn = (handler) => { askSignIn = handler; };
 
 function signIn() {
   waiting ??= new Promise((resolve) => {
-    askToken((token) => {
-      sessionStorage.setItem('token', token.trim());
+    askSignIn(() => {
       waiting = null;
       resolve();
     });
@@ -31,7 +23,8 @@ async function request(path, body) {
   for (;;) {
     const response = await fetch(path, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { Authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` },
+      // The server only answers requests carrying this, which other sites cannot add.
+      headers: { 'X-Dock5': '1' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (response.status === 401) {

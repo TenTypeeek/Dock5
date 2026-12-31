@@ -10,11 +10,13 @@ export default function Ai() {
   const info = useLoad(() => invoke('mcp_info'), [settings.mcp_enabled, settings.mcp_port]);
   const bridge = useLoad(() => invoke('fivem_mcp_state'), [server?.path]);
   const [licenses, setLicenses] = useState(null);
+  const players = useLoad(() => invoke('known_players'), [server?.path]);
   const port = settings.mcp_port;
   const token = info.data?.token ?? '';
   const connect = `claude mcp add --transport http dock5 http://127.0.0.1:${port}/mcp --header "Authorization: Bearer ${token}"`;
   const b = bridge.data;
   const typed = licenses ?? b?.authorized.join('\n') ?? '';
+  const ids = typed.split('\n').map((id) => id.trim()).filter(Boolean);
 
   const copy = async (text) => {
     try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Select the text and copy it.', true); }
@@ -44,8 +46,24 @@ export default function Ai() {
 
         <Card title="fivem-mcp" note="Lets Claude test resources inside a running game" action={<Chip>{b?.installed ? 'Installed' : 'Not installed'}</Chip>}>
           <p className="dim small">A separate, MIT-licensed project by juliantsu. Dock5 downloads version {b?.commit.slice(0, 7)} and adds its bridge resource to {server?.name ?? 'the selected server'}. It gives authorized players' game clients to the AI, so use it on a development server.</p>
-          <label className="field">Who may use it: your license identifier, one per line
-            <textarea value={typed} onChange={(e) => setLicenses(e.target.value)} placeholder="license:0123456789abcdef0123456789abcdef01234567" /></label>
+          <div className="field">Who may use it
+            {players.data?.length ? (
+              <div className="pick-list">
+                {players.data.map((p) => (
+                  <div className="pick-row" key={p.license}>
+                    <label title={p.license}>
+                      <input type="checkbox" checked={ids.includes(p.license)} onChange={(e) => setLicenses((e.target.checked ? [...ids, p.license] : ids.filter((id) => id !== p.license)).join('\n'))} />
+                      <span><b>{p.name}</b> <small>{p.seen ? `last seen ${new Date(p.seen * 1000).toLocaleDateString()}` : ''}</small></span>
+                    </label>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="small">Join your server once and your name appears here to tick.</p>}
+          </div>
+          <details open={!players.data?.length || undefined}>
+            <summary>Type license identifiers instead</summary>
+            <textarea aria-label="License identifiers, one per line" value={typed} onChange={(e) => setLicenses(e.target.value)} placeholder="license:0123456789abcdef0123456789abcdef01234567" />
+          </details>
           <div><Button variant="solid" icon={b?.installed ? Bot : Download} disabled={!server} onClick={async () => {
             if (await call('fivem_mcp_install', { licenses: typed.split('\n') })) { toast('Added. Restart the server from txAdmin.'); bridge.reload(); }
           }}>{b?.installed ? 'Save who may use it' : 'Add to this server'}</Button></div>
