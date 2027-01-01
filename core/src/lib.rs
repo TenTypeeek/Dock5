@@ -215,7 +215,7 @@ impl App {
             "update_txadmin" => out(updates::txadmin(self)?),
             "test_webhook" => out(alerts::post(&arg::<String>(&a, "url")?, "Dock5 can reach this channel.")?),
             "dock5_info" => out(updates::dock5()),
-            "system_update" => out(updates::request_update(self)?),
+            "system_update" => out(updates::request_update(self, arg::<Option<bool>>(&a, "prerelease")?.unwrap_or(false))?),
             "db_backups" => out(backups::list(self, &arg::<String>(&a, "db")?)),
             "db_restore" => out(backups::restore(self, &arg::<String>(&a, "db")?, &arg::<String>(&a, "file")?)?),
             "fx_terminate" => {
