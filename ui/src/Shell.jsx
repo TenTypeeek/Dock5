@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, Moon, PanelLeft, Play, Plus,
-  CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
+  ArrowUpCircle, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
 } from 'lucide-react';
 import { Activity } from './Activity.jsx';
 import { web } from './api.js';
@@ -24,7 +24,7 @@ export const PLACES = [
   { page: 'ai', label: 'AI access', icon: Sparkles },
   { page: 'history', label: 'Timeline', icon: History },
 ];
-const EXTRA = [{ page: 'create', label: 'New server', icon: Plus }, { page: 'settings', label: 'App settings', icon: Settings }, ...(web ? [{ page: 'account', label: 'Account', icon: CircleUser }] : [])];
+const EXTRA = [{ page: 'create', label: 'New server', icon: Plus }, { page: 'updates', label: 'Updates', icon: ArrowUpCircle }, { page: 'settings', label: 'App settings', icon: Settings }, ...(web ? [{ page: 'account', label: 'Account', icon: CircleUser }] : [])];
 
 export const firstView = (page) => PLACES.find((p) => p.page === page)?.views?.[0][0] ?? '';
 
@@ -144,7 +144,7 @@ export function Header({ toggleSidebar, notes, clearNotes }) {
     <header className="topbar">
       <button type="button" className="icon-btn" aria-label="Toggle sidebar" title="Toggle sidebar (Ctrl+B)" onClick={toggleSidebar}><PanelLeft size={17} /></button>
       <ol className="trail">
-        {server && !['create', 'settings', 'account'].includes(route.page) && <li><button type="button" onClick={() => go('home')}>{server.name}</button></li>}
+        {server && !['create', 'settings', 'account', 'updates'].includes(route.page) && <li><button type="button" onClick={() => go('home')}>{server.name}</button></li>}
         <li>{view ? <button type="button" onClick={() => go(route.page)}>{place.label}</button> : <b>{place?.label}</b>}</li>
         {view && <li><b>{view[1]}</b></li>}
       </ol>

@@ -528,3 +528,7 @@ details summary { cursor: pointer; font-size: 14px; color: var(--dim); margin-bo
 .card a { color: inherit; font-weight: 700; text-decoration: underline; }
 .tile.disk-warning { flex-direction: row; align-items: center; gap: 12px; padding: 14px 20px; color: var(--bad); border-color: var(--bad); }
 .tile.disk-warning svg { flex: none; }
+
+.versions { display: flex; flex-wrap: wrap; gap: 28px; }
+.versions small { display: block; }
+.versions b { font-size: 24px; }

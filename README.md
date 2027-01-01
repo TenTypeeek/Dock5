@@ -34,6 +34,7 @@ To build it yourself (Node, Rust and the Visual Studio C++ build tools): `npm in
 | **Database** | Laid out like phpMyAdmin: browse, search, insert, SQL, import and export. |
 | **Files** | File manager and editor, card or details view, WinSCP, and SFTP users limited to the folders you tick. |
 | **Accounts** | Web panel only. An owner, the users they add, and passkeys. |
+| **Updates** | Move to a newer FXServer build, or update txAdmin on its own from its official releases. Running servers are restarted. |
 | **Timeline** | What was changed through Dock5, and when. |
 | **Health** | Players, CPU, RAM, a 0 to 100 load meter and a warning for traffic that looks like a flood. |
 | **AI access** | An MCP endpoint for assistants such as Claude, read-only unless you allow changes. Optional [fivem-mcp](https://github.com/juliantsu/fivem-mcp). |

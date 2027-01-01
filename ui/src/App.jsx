@@ -10,6 +10,7 @@ import { auth } from './auth.js';
 import { parse, pathFor } from './router.js';
 import Account from './pages/Account.jsx';
 import Config from './pages/Config.jsx';
+import Updates from './pages/Updates.jsx';
 import { Header, Palette, Sidebar, firstView } from './Shell.jsx';
 import Tooltips from './Tooltip.jsx';
 import PortHelp from './PortHelp.jsx';
@@ -26,7 +27,7 @@ import Settings from './pages/Settings.jsx';
 import ServerSettings from './pages/ServerSettings.jsx';
 import Timeline from './Activity.jsx';
 
-const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config };
+const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config, updates: Updates };
 const SAMPLES = 90;
 const REFRESH = 5000;
 
@@ -82,7 +83,7 @@ export default function App() {
       toast(e, true);
       return undefined;
     } finally {
-      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server|rotate_ports|server_save)/.test(command)) setPoke((n) => n + 1);
+      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server|rotate_ports|server_save|update_)/.test(command)) setPoke((n) => n + 1);
     }
   }, [toast]);
 

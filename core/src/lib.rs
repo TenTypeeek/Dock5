@@ -24,6 +24,7 @@ mod shield;
 mod setup;
 mod sftp;
 mod txadmin;
+mod updates;
 mod users;
 
 use serde::de::DeserializeOwned;
@@ -117,7 +118,7 @@ impl App {
             changes::record(self, change);
         }
         // Sent after failures too, so the progress bar never stays behind.
-        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save") {
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin") {
             (self.emit)("progress", Value::String("Done".into()));
         }
         result
@@ -129,7 +130,7 @@ impl App {
         const ANY: &[&str] = &[
             "platform", "get_settings", "save_settings", "overview", "performance", "clean_up", "changes", "servers_dir", "server_folders",
             "address", "fx_builds", "browse", "create_server", "add_server", "delete_server", "server_save", "db_overview", "db_drop",
-            "db_set_shared", "mcp_info", "install_mariadb", "install_fxserver",
+            "db_set_shared", "mcp_info", "install_mariadb", "install_fxserver", "updates_check", "update_artifacts", "update_txadmin",
         ];
         // Everything else is refused rather than run on some other server.
         if !ANY.contains(&cmd) && !self.store.get().servers.iter().any(|s| s.path == server) {
@@ -195,6 +196,9 @@ impl App {
             "upload_logo" => out(profile::upload_logo(self, &arg::<String>(&a, "data")?)?),
             "rotate_ports" => out(config::rotate_ports(self)?),
             "server_save" => out(config::save(self, &arg::<String>(&a, "path")?, arg(&a, "changes")?)?),
+            "updates_check" => out(updates::check(self)),
+            "update_artifacts" => out(updates::artifacts(self, arg(&a, "build")?)?),
+            "update_txadmin" => out(updates::txadmin(self)?),
             "fx_builds" => out(builds::list(self)?),
             "add_server" => out(setup::add_server(self, arg(&a, "folder")?)?),
             "fm_list" => out(explorer::list(store, &arg::<String>(&a, "path")?)?),

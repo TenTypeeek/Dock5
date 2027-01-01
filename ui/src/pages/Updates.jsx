@@ -1,0 +1,61 @@
+// Updating FXServer and txAdmin.
+import { useState } from 'react';
+import { ArrowUpCircle, RefreshCw } from 'lucide-react';
+import { invoke } from '../api.js';
+import { useApp, useLoad } from '../context.js';
+import Select from '../Select.jsx';
+import { Button, Card, Chip, Page } from '../ui.jsx';
+import { SkeletonCard } from '../loading.jsx';
+
+export default function Updates() {
+  const { settings, status, call, ask, toast, reload } = useApp();
+  const report = useLoad(() => invoke('updates_check'), []);
+  const [picked, setPicked] = useState('');
+  const builds = useLoad(() => invoke('fx_builds'), []);
+  const anyRunning = status.servers.some(Boolean);
+  const data = report.data;
+  // Recommended unless the person chose otherwise.
+  const target = Number(picked || data?.recommended || data?.newest || 0);
+
+  if (report.loading) return <Page title="Updates"><div className="split-row even"><SkeletonCard rows={3} /><SkeletonCard rows={3} /></div></Page>;
+
+  const restartNote = anyRunning ? ' Running servers restart, so players are disconnected.' : '';
+  const updateArtifacts = async () => {
+    if (!(await ask(`Move to FXServer build ${target}?${restartNote} Servers with their own version under Server settings keep it.`, { confirm: 'Update FXServer' }))) return;
+    if (await call('update_artifacts', { build: target })) { toast(`Now on FXServer ${target}`); await reload(); report.reload(); builds.reload(); }
+  };
+  const updateTxAdmin = async () => {
+    if (!(await ask(`Install txAdmin ${data.txadmin_latest}?${restartNote} The current one is kept beside it.`, { confirm: 'Update txAdmin' }))) return;
+    const version = await call('update_txadmin');
+    if (version) { toast(`txAdmin ${version} installed`); report.reload(); }
+  };
+
+  const options = (builds.data ?? []).map((b) => ({
+    value: String(b.build), label: String(b.build),
+    note: [b.build === data?.recommended && 'recommended', b.build === data?.newest && 'newest', b.downloaded && 'downloaded'].filter(Boolean).join(', '),
+  }));
+  const txCurrent = data?.txadmin && data.txadmin === data.txadmin_latest;
+
+  return (
+    <Page title="Updates" toolbar={<><span className="grow" /><Button icon={RefreshCw} onClick={report.reload}>Check again</Button></>}>
+      {report.error && <p className="warning">{report.error}</p>}
+      {data?.problems.map((p) => <p className="warning" key={p}>{p}</p>)}
+      <div className="split-row even">
+        <Card title="FXServer artifacts" action={data?.build && data.build === data.recommended && <Chip tone="good">On the recommended build</Chip>}>
+          <p className="versions"><span><small>Installed</small><b>{data?.build ?? (settings.fxserver ? 'Your own' : 'None')}</b></span>
+            <span><small>Recommended</small><b>{data?.recommended ?? '–'}</b></span>
+            <span><small>Newest</small><b>{data?.newest ?? '–'}</b></span></p>
+          {options.length > 0 && <div className="field">Build to use<Select label="Build to use" value={String(target)} onChange={setPicked} options={options} /></div>}
+          <p className="dim small">Newer builds include a newer txAdmin. The old build stays downloaded, so you can go back.</p>
+          <div><Button variant="solid" icon={ArrowUpCircle} busyLabel="Updating" disabled={!target || target === data?.build} onClick={updateArtifacts}>Update to {target || '–'}</Button></div>
+        </Card>
+        <Card title="txAdmin" action={txCurrent && <Chip tone="good">Up to date</Chip>}>
+          <p className="versions"><span><small>Installed</small><b>{data?.txadmin ?? 'None'}</b></span>
+            <span><small>Latest release</small><b>{data?.txadmin_latest ?? '–'}</b></span></p>
+          <p className="dim small">Replaces only txAdmin, using the official release from github.com/citizenfx/txAdmin. Its checksum is verified before anything changes.</p>
+          <div><Button variant="solid" icon={ArrowUpCircle} busyLabel="Updating" disabled={!data?.txadmin || !data.txadmin_latest || txCurrent} onClick={updateTxAdmin}>Update txAdmin</Button></div>
+        </Card>
+      </div>
+    </Page>
+  );
+}

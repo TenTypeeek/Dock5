@@ -17,7 +17,12 @@ const GAME_PORTS: std::ops::Range<u16> = 30200..31000;
 const TXADMIN_PORTS: std::ops::Range<u16> = 40200..41000;
 const DB_PORTS: std::ops::Range<u16> = 33100..34000;
 
-fn get_json(url: &str) -> R<serde_json::Value> {
+/// The build FiveM currently recommends.
+pub fn recommended_build() -> R<String> {
+    get_json(ARTIFACTS)?["recommended"].as_str().map(str::to_string).ok_or_else(|| "No recommended build listed.".into())
+}
+
+pub(crate) fn get_json(url: &str) -> R<serde_json::Value> {
     ureq::get(url)
         .header("User-Agent", "Dock5")
         .call()

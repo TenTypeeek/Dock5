@@ -20,6 +20,11 @@ pub struct Build {
     downloaded: bool,
 }
 
+/// The highest build FiveM offers, whatever is already downloaded.
+pub fn newest() -> R<u32> {
+    online()?.first().map(|x| x.0).ok_or_else(|| "No versions are listed.".into())
+}
+
 /// (build, address) pairs for this operating system, newest first.
 pub fn parse(page: &str) -> Vec<(u32, String)> {
     let files: &[&str] = if cfg!(windows) { &["/server.zip", "/server.7z"] } else { &["/fx.tar.xz"] };
