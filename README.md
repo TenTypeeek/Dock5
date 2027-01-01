@@ -11,19 +11,21 @@ Windows desktop app, or a web panel for your Ubuntu VPS.
 
 </div>
 
-## Quick start
+## Install
 
-**On an Ubuntu VPS** (24.04 or newer), run this on the server:
+### Windows
+
+Download the installer from the [latest release](https://github.com/TenTypeeek/Dock5/releases/latest) and run it. If Windows warns you, choose **More info**, then **Run anyway**.
+
+### Ubuntu VPS (24.04 or newer)
+
+Run this on your server:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/TenTypeeek/Dock5/main/linux/get.sh | sudo bash
 ```
 
-It ends by printing your panel's address and a **setup key**. Open the address, enter the key and create your account. Run the same command again to update.
-
-**On Windows**, download the installer from the [latest release](https://github.com/TenTypeeek/Dock5/releases/latest). It is not code-signed, so if Windows warns you, choose **More info**, then **Run anyway**.
-
-To build it yourself (Node, Rust and the Visual Studio C++ build tools): `npm install`, then `npm run build`. It lands in `target/release/bundle/nsis`.
+When it finishes it shows your panel's address and a **setup key**. Open the address, enter the key and create your account.
 
 ## What you get
 
@@ -35,6 +37,7 @@ To build it yourself (Node, Rust and the Visual Studio C++ build tools): `npm in
 | **Files** | File manager and editor, card or details view, WinSCP, and SFTP users limited to the folders you tick. |
 | **Accounts** | Web panel only. An owner, the users they add, and passkeys. |
 | **Updates** | Move to a newer FXServer build, or update txAdmin on its own from its official releases. Running servers are restarted. |
+| **Terminate** | Force-closes everything belonging to a server, including copies left over from before. On Windows, servers also close whenever Dock5 does. |
 | **Backups** | Database backups on a schedule, with restore. |
 | **Alerts** | A Discord webhook for crashes, a full disk, suspected attacks and failed backups. |
 | **Timeline** | What was changed through Dock5, and when. |
@@ -94,16 +97,9 @@ A virtual machine needs **Bridged** networking, not NAT, to be reachable from yo
 |---|---|
 | Servers | `/opt/dock5/servers/<database name>` |
 | Data and setup key | `/var/lib/dock5/data` |
-| Source | `/opt/dock5-src` |
 | Logs | `journalctl -u dock5` |
 
-Existing server folders must be owned by the `dock5` user. To read the scripts before running them:
-
-```bash
-git clone https://github.com/TenTypeeek/Dock5.git
-cd Dock5
-sudo bash linux/install.sh
-```
+Existing server folders must be owned by the `dock5` user.
 
 ## Desktop app
 
@@ -114,26 +110,11 @@ sudo bash linux/install.sh
 
 ## Updates
 
-Dock5 installs new releases by itself when nothing is happening; turn that off under **Dock5 settings**. The Windows app only accepts updates signed with the project's key. A VPS installs what the latest GitHub release tag points at.
+Dock5 installs new versions by itself when nothing is happening: on Windows when no server is running, on a VPS when nobody is playing. You can turn this off under **Dock5 settings**.
 
-To publish a release:
+## Help
 
-1. `npm run release -- 1.2.0`
-2. Commit and push.
-3. On GitHub, publish a release tagged `v1.2.0` and attach the three files from `release/1.2.0`.
-
-The signing key is `~/.tauri/dock5.key`. Keep it private and backed up: without it, installed copies can no longer be updated.
-
-## Development
-
-| Command | Does |
-|---|---|
-| `npm run dev` | Runs the desktop app |
-| `npm run ui` | Builds the interface into `ui/dist` |
-| `npm test` | Runs the Rust tests |
-| `npm run build` | Makes the Windows installer |
-
-The interface is React, in `ui/src`. `ui/dist` is committed so that server installs need no Node: rebuild and commit it after changing the interface.
+Found a bug or want a feature? [Open an issue](https://github.com/TenTypeeek/Dock5/issues). Leave your license key, passwords and setup key out of it.
 
 ## License
 

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, PanelLeft, Play, Plus,
-  ArrowUpCircle, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
+  ArrowUpCircle, OctagonX, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
 } from 'lucide-react';
 import { Activity } from './Activity.jsx';
 import { web } from './api.js';
@@ -144,13 +144,20 @@ export function Sidebar({ collapsed, search, allServers }) {
 
 /** Where you are, and the controls for the selected server, on every screen. */
 export function Header({ toggleSidebar, notes, clearNotes }) {
-  const { server, status, route, go, call, refreshProfiles, can } = useApp();
+  const { server, status, route, go, call, ask, toast, refreshProfiles, can } = useApp();
   const openTx = useTxAdmin();
   const place = [...PLACES, ...EXTRA].find((p) => p.page === route.page);
   const view = place?.views?.find(([v]) => v === route.view);
   const running = !!status.fxserver.running;
   const run = async (...commands) => {
     for (const command of commands) await call(command);
+    refreshProfiles();
+  };
+
+  const terminate = async () => {
+    if (!(await ask(`Terminate ${server.name}? Every process of it is closed by force, players are disconnected, and it will not start with Dock5 again until you turn that back on. Your files and database stay.`, { confirm: 'Terminate' }))) return;
+    const ended = await call('fx_terminate');
+    if (ended !== undefined) toast(ended > 0 && ended !== true ? `Terminated, including ${ended} left-over process(es).` : `${server.name} is terminated.`);
     refreshProfiles();
   };
 
@@ -171,6 +178,7 @@ export function Header({ toggleSidebar, notes, clearNotes }) {
             <Button icon={RotateCw} busyLabel="Restarting" onClick={() => run('fx_stop', 'fx_start')}>Restart</Button>
             <Button icon={Square} busyLabel="Stopping" onClick={() => run('fx_stop')}>Stop</Button>
           </> : <Button variant="solid" icon={Play} busyLabel="Starting" onClick={() => run('fx_start')}>Start server</Button>}
+          {can('control') && <Button variant="danger" icon={OctagonX} title="Terminate: force-close the server" aria-label="Terminate server" onClick={terminate} />}
           {server.txadmin && <Button icon={ExternalLink} disabled={!running} onClick={() => openTx({ port: server.txa_port, registered: true })}>txAdmin</Button>}
         </div>
       )}

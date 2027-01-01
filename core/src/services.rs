@@ -100,6 +100,11 @@ impl Services {
                 }
             });
         }
+        // Game servers never outlive Dock5. Databases are left to close properly.
+        #[cfg(windows)]
+        if name.starts_with("fx:") {
+            crate::job::end_with_dock5(&child);
+        }
         let stdin = child.stdin.take();
         self.procs.lock().unwrap().insert(name.to_string(), Proc { child, stdin });
         Ok(())
@@ -365,6 +370,9 @@ pub fn fx_start_for(app: &App, server: &Server) -> R<()> {
         } else {
             format!("FXServer {} is not downloaded. Pick it again in this server's settings.", server.build)
         });
+    }
+    if !crate::terminate::processes(&server.path).is_empty() {
+        return Err(format!("A copy of {} is still running from before. Press Terminate, then start it again.", server.name));
     }
     for port in [server.port, server.txa_port] {
         if port_open(port) {

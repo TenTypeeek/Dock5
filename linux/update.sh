@@ -10,7 +10,7 @@ echo "Update started $(date)"
 export DEBIAN_FRONTEND=noninteractive
 # Published releases only, so unfinished work never installs itself.
 tag=$(curl -fsSL -H "User-Agent: Dock5" https://api.github.com/repos/TenTypeeek/Dock5/releases/latest \
-  | sed -n 's/.*"tag_name": *"\(v[0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' | head -n 1)
+  | sed -n 's/.*"tag_name": *"\(v\{0,1\}[0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' | head -n 1)
 [[ -n $tag ]] || { echo "No release to update to."; exit 1; }
 echo "Installing $tag"
 git -C "$repo" fetch --depth 1 origin "refs/tags/$tag"

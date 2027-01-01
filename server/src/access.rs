@@ -31,7 +31,7 @@ pub fn need(cmd: &str, args: &Value) -> Need {
         | "updates_check" | "dock5_info" | "fx_builds" => Nothing,
         "logs" => Any(&["console"]),
         // txadmin_setup hands out the PIN that registers the txAdmin owner.
-        "fx_start" | "fx_stop" | "db_start" | "db_stop" | "txadmin_setup" => Any(&["control"]),
+        "fx_start" | "fx_stop" | "fx_terminate" | "db_start" | "db_stop" | "txadmin_setup" => Any(&["control"]),
         "changes" => Any(&["timeline"]),
         "fm_list" => {
             let resources = args.get("path").and_then(Value::as_str).is_some_and(|p| p == "resources" || p.starts_with("resources/"));

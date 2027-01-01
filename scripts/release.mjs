@@ -52,4 +52,4 @@ fs.writeFileSync(path.join(out, 'latest.json'), JSON.stringify({
     },
   },
 }, null, 2));
-console.log(`\nDone. Commit and push, then publish a GitHub release tagged v${version} with the three files in ${out}.`);
+console.log(`\nDone. Commit and push, then publish a GitHub release with the three files in ${out}.\nThe tag must be exactly v${version}, with the v: installed copies look for the download there.`);

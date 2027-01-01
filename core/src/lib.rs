@@ -14,6 +14,8 @@ mod download;
 mod explorer;
 mod files;
 mod manage;
+#[cfg(windows)]
+mod job;
 mod mcp;
 mod perf;
 mod pickers;
@@ -24,6 +26,7 @@ mod services;
 mod settings;
 mod shield;
 mod setup;
+mod terminate;
 mod sftp;
 mod txadmin;
 mod updates;
@@ -124,7 +127,7 @@ impl App {
             changes::record(self, change);
         }
         // Sent after failures too, so the progress bar never stays behind.
-        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "db_restore" | "clear_cache") {
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "db_restore" | "clear_cache" | "fx_terminate") {
             (self.emit)("progress", Value::String("Done".into()));
         }
         result
@@ -213,6 +216,10 @@ impl App {
             "system_update" => out(updates::request_update(self)?),
             "db_backups" => out(backups::list(self, &arg::<String>(&a, "db")?)),
             "db_restore" => out(backups::restore(self, &arg::<String>(&a, "db")?, &arg::<String>(&a, "file")?)?),
+            "fx_terminate" => {
+                let server = store.get().server()?.clone();
+                out(terminate::terminate(self, &server)?)
+            }
             "clear_cache" => {
                 let server = store.get().server()?.clone();
                 out(watch::clear_cache(self, &server)?)

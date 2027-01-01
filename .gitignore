@@ -17,3 +17,4 @@ src-tauri/icons/128x128@2x.png
 # Built releases, and never a signing key
 release/
 *.key
+DEVELOPMENT.md
