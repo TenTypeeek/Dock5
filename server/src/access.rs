@@ -45,12 +45,13 @@ pub fn need(cmd: &str, args: &Value) -> Need {
         "db_overview" | "db_list" | "db_tables" | "db_rows" | "db_backups" => Any(&["database_view", "database_edit"]),
         "db_query" | "db_update" | "db_delete" | "db_create" | "db_drop" | "db_import" | "db_import_text" | "db_backup" | "db_restore"
         | "fm_import" => Any(&["database_edit"]),
-        "server_save" | "rotate_ports" | "clear_cache" => Any(&["server_settings"]),
+        "server_save" | "rotate_ports" | "clear_cache" | "set_dev" => Any(&["server_settings"]),
         "create_server" | "delete_server" => Any(&["servers"]),
         "sftp_info" | "sftp_add" | "sftp_reset" | "sftp_remove" | "sftp_login" | "winscp_open" => Any(&["sftp"]),
         "update_artifacts" | "update_txadmin" => Any(&["updates"]),
         // The Store page writes a resource and server.cfg, like the Config page.
-        "tebex_state" | "tebex_secret" | "tebex_save" => Any(&["config"]),
+        "tebex_state" | "tebex_secret" | "tebex_save" | "tebex_purchases" => Any(&["config"]),
+        // Changing what a buyer is owed (tebex_edit) is left to the owner.
         "mcp_info" | "fivem_mcp_state" | "fivem_mcp_install" | "known_players" => Any(&["ai"]),
         _ => Owner,
     }

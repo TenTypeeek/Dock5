@@ -91,6 +91,8 @@ pub fn describe(app: &App, cmd: &str, a: &Value) -> Option<Change> {
         "sftp_add" => ("access", "Added an SFTP user".into()),
         "sftp_reset" => ("access", format!("New password for {}", text(a, "name"))),
         "sftp_remove" => ("access", format!("Removed the SFTP user {}", text(a, "name"))),
+        "set_dev" => ("settings", if a.get("dev").and_then(Value::as_bool) == Some(true) { "Switched to development".into() } else { "Switched to production".into() }),
+        "tebex_edit" => ("settings", "Changed what a purchase gives".into()),
         "tebex_secret" => ("settings", "Changed the Tebex key".into()),
         "tebex_save" => ("files", "Saved the store rewards".into()),
         "fivem_mcp_install" => ("files", "Installed fivem-mcp".into()),

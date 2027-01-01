@@ -31,6 +31,10 @@ pub struct Server {
     pub build: String,
     /// Highest sv_maxClients txAdmin will allow. 0 means no limit from Dock5.
     pub max_slots: u16,
+    /// A development server, held to 10 slots.
+    pub dev: bool,
+    /// The slots to go back to when it stops being one.
+    pub live_slots: u16,
     /// Start with Dock5.
     pub autostart: bool,
     /// The Discord status players show while on this server.

@@ -89,7 +89,7 @@ export default function App() {
       toast(e, true);
       return undefined;
     } finally {
-      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server|rotate_ports|server_save|update_|clear_cache|fx_terminate)/.test(command)) setPoke((n) => n + 1);
+      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server|rotate_ports|server_save|update_|set_dev|clear_cache|fx_terminate)/.test(command)) setPoke((n) => n + 1);
     }
   }, [toast]);
 
@@ -233,8 +233,8 @@ export default function App() {
     return undefined;
   }, [save, choose]);
 
-  const createServer = useCallback(async (name) => {
-    const ok = await call('create_server', { name });
+  const createServer = useCallback(async (name, dev = false) => {
+    const ok = await call('create_server', { name, dev });
     let s = await reload();
     if (ok) {
       // The new server is the one to look at, in this tab too.

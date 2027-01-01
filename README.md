@@ -11,7 +11,7 @@ Windows desktop app, or a web panel for your Ubuntu VPS.
 
 </div>
 
-**New to FiveM?** Start with [FiveM for beginners](docs/BEGINNERS.md), then [Sell things with Tebex](docs/TEBEX.md). Both are also inside Dock5, under **Learn**.
+**New to FiveM?** Start with [FiveM for beginners](docs/BEGINNERS.md), then [Using Dock5](docs/DOCK5.md) and [Sell things with Tebex](docs/TEBEX.md). They are also inside Dock5, under **Learn**. Connected AI assistants can read them too ([how they are told to help](docs/AI.md)).
 
 ## Install
 

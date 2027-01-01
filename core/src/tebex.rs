@@ -5,6 +5,7 @@
 //! first and gives it out when the player is in the server, so nothing paid for is
 //! lost to a player being offline, a full inventory or a restart.
 
+use crate::settings::Server;
 use crate::{database, err, App, R};
 use mysql::prelude::Queryable;
 use serde::{Deserialize, Serialize};
@@ -203,6 +204,62 @@ fn write_resource(root: &Path, rewards: &[Reward]) -> R<()> {
 pub fn save(app: &App, rewards: Vec<Reward>) -> R<()> {
     check(&rewards)?;
     write_resource(&app.store.get().server()?.root()?, &rewards)
+}
+
+/// Brings the scripts of an installed store up to this version of Dock5.
+pub fn refresh(server: &Server) -> R<()> {
+    let dir = folder(&server.root()?);
+    if !dir.join("server.lua").is_file() {
+        return Ok(());
+    }
+    for (name, text) in [("fxmanifest.lua", MANIFEST), ("server.lua", SERVER)] {
+        fs::write(dir.join(name), text).map_err(err)?;
+    }
+    Ok(())
+}
+
+/// A list from a file the resource writes. Lua writes an empty one in either shape.
+fn list(value: &serde_json::Value) -> Vec<serde_json::Value> {
+    value.as_array().cloned().unwrap_or_default()
+}
+
+fn json_file(path: PathBuf) -> serde_json::Value {
+    fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// What was bought: still waiting, and recently handed over.
+pub fn purchases(app: &App) -> R<serde_json::Value> {
+    let dir = folder(&app.store.get().server()?.root()?);
+    let data = json_file(dir.join("deliveries.json"));
+    let edits = list(&json_file(dir.join("edits.json")));
+    let mut waiting = list(&data["pending"]);
+    // A change the server has not picked up yet is shown as already made.
+    for entry in &mut waiting {
+        if let Some(edit) = edits.iter().find(|e| e["key"] == entry["key"]) {
+            entry["give"] = edit["give"].clone();
+            entry["changed"] = true.into();
+        }
+    }
+    let mut history = list(&data["history"]);
+    history.reverse();
+    Ok(serde_json::json!({ "waiting": waiting, "delivered": history }))
+}
+
+/// Replaces what a waiting purchase will give; nothing at all cancels it. The
+/// server owns deliveries.json, so the change is left for it to pick up.
+pub fn edit(app: &App, key: String, give: Vec<Grant>) -> R<()> {
+    if !give.is_empty() {
+        check(&[Reward { id: "edit".into(), give: give.clone() }])?;
+    }
+    let dir = folder(&app.store.get().server()?.root()?);
+    let data = json_file(dir.join("deliveries.json"));
+    if !list(&data["pending"]).iter().any(|e| e["key"] == key.as_str()) {
+        return Err("That purchase is no longer waiting.".into());
+    }
+    let mut edits = list(&json_file(dir.join("edits.json")));
+    edits.retain(|e| e["key"] != key.as_str());
+    edits.push(serde_json::json!({ "key": key, "give": give }));
+    fs::write(dir.join("edits.json"), serde_json::to_string(&edits).map_err(err)?).map_err(err)
 }
 
 /// ESX keeps its items in the database.
