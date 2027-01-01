@@ -1,17 +1,34 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Combo } from '../pickers.jsx';
 import { Download, FolderPlus, Save, Trash2, X } from 'lucide-react';
 import { invoke } from '../api.js';
 import { useApp, useLoad } from '../context.js';
+import { useUnsaved } from '../unsaved.js';
 import { lastPart } from '../format.js';
 import { Button, Card, Chip, Page } from '../ui.jsx';
 import { SkeletonRows } from '../loading.jsx';
 
+const fields = (s) => ({ public_address: s.public_address, mariadb_bin: s.mariadb_bin, db_port: s.db_port, db_password: s.db_password, fxserver: s.fxserver, webhook: s.webhook ?? '' });
+
+let wantServers = false;
+/** Makes the next visit open at the list of servers. */
+export const showServers = () => { wantServers = true; };
+
 export default function Settings() {
   const { settings, linux, call, ask, toast, reload, save, pick } = useApp();
-  const [form, setForm] = useState(() => ({ public_address: settings.public_address, mariadb_bin: settings.mariadb_bin, db_port: settings.db_port, db_password: settings.db_password, fxserver: settings.fxserver, webhook: settings.webhook ?? '' }));
+  const [form, setForm] = useState(() => fields(settings));
+  const before = fields(settings);
+  const changed = Object.keys(before).some((k) => String(form[k]) !== String(before[k]));
+  useUnsaved(changed ? 'Dock5 settings' : '');
   const folders = useLoad(() => invoke('server_folders'), [settings.servers.length]);
   const found = useLoad(() => invoke('address'), []);
+  const servers = useRef(null);
+  // Once the list is in, so the page is as tall as it will be.
+  useEffect(() => {
+    if (!wantServers || !folders.data) return;
+    wantServers = false;
+    servers.current.scrollIntoView({ block: 'start' });
+  }, [folders.data]);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const browse = async (key, options) => { const chosen = await pick(options); if (chosen) setForm((f) => ({ ...f, [key]: chosen })); };
   const download = async (command) => {
@@ -39,8 +56,9 @@ export default function Settings() {
   };
 
   return (
-    <Page title="Dock5 settings" toolbar={<><span className="grow" /><Button variant="solid" icon={Save} onClick={async () => {
-      await save({ ...form, db_port: Number(form.db_port) || 3306 });
+    <Page title="Dock5 settings" toolbar={<><span className="grow" /><Button variant="solid" icon={Save} disabled={!changed} onClick={async () => {
+      if (!(await save({ ...form, db_port: Number(form.db_port) || 3306 }))) return;
+      setForm(fields(await reload()));
       toast('Settings saved');
     }}>Save changes</Button></>}>
       <Card title="Updates">
@@ -74,6 +92,7 @@ export default function Settings() {
           <div><Button icon={Download} onClick={() => download('install_fxserver')}>Download or update to the recommended build</Button></div>
         </Card>
       </div>
+      <div ref={servers}>
       <Card title="Servers" action={<Button icon={FolderPlus} onClick={async () => { const f = await pick({ directory: true }); if (f) await addServer(f); }}>Add existing server folder</Button>}>
         {folders.loading && <SkeletonRows rows={3} />}
         {(folders.data ?? []).map((s) => (
@@ -85,6 +104,7 @@ export default function Settings() {
         ))}
         {folders.data && !folders.data.length && <p className="dim">No servers yet.</p>}
       </Card>
+      </div>
     </Page>
   );
 }

@@ -1,9 +1,10 @@
 // server.cfg as a form.
-import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, ExternalLink, Eye, EyeOff, FileCog, Plus, RotateCw, Save, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ExternalLink, Eye, EyeOff, FileCog, GripVertical, Plus, RotateCw, Save, Search, Trash2 } from 'lucide-react';
 import { invoke, web } from '../api.js';
 import { addResource, otherLine, others, parse, resources, serialize, toggleLine } from '../cfg.js';
 import { useApp } from '../context.js';
+import { useUnsaved } from '../unsaved.js';
 import { Combo, Modal } from '../pickers.jsx';
 import Select from '../Select.jsx';
 import { Button, Card, Empty, Page } from '../ui.jsx';
@@ -64,14 +65,28 @@ function Editor() {
   const [cfg, setCfg] = useState(null);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
+  const [find, setFind] = useState('');
+  const [dragging, setDragging] = useState(null);
+  // Ctrl+S saves, as in the file editor. Filled in once the file is read.
+  const shortcut = useRef(null);
+  useEffect(() => {
+    const keys = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (!e.repeat && !document.querySelector('dialog[open]')) shortcut.current?.();
+    };
+    addEventListener('keydown', keys);
+    return () => removeEventListener('keydown', keys);
+  }, []);
 
   const load = () => invoke('fm_read', { path: 'server.cfg' }).then((text) => { setSaved(text); setCfg(parse(text)); setError(''); }, (e) => setError(String(e)));
   useEffect(() => { load(); }, []);
+  const dirty = !!cfg && serialize(cfg) !== serialize(parse(saved));
+  useUnsaved(dirty ? `server.cfg of ${server.name}` : '');
 
   if (error) return <Page title="Config"><Empty icon={FileCog} text={error}><p className="dim small">The config file appears once txAdmin has set the server up.</p></Empty></Page>;
   if (!cfg) return <Page title="Config"><SkeletonCard rows={6} /></Page>;
 
-  const dirty = serialize(cfg) !== serialize(parse(saved));
   const set = (key, value) => setCfg((c) => ({ ...c, values: { ...c.values, [key]: value } }));
   const setBody = (body) => setCfg((c) => ({ ...c, body }));
   const list = resources(cfg.body);
@@ -98,6 +113,39 @@ function Editor() {
     if (web) return window.open('https://portal.cfx.re', '_blank', 'noopener');
     try { await navigator.clipboard.writeText('https://portal.cfx.re'); toast('Address copied. Paste it into your browser.'); } catch { toast('Go to portal.cfx.re'); }
     return undefined;
+  };
+
+  shortcut.current = dirty ? save : null;
+  const shownResources = list.map((r, i) => ({ ...r, at: i })).filter((r) => r.name.toLowerCase().includes(find.trim().toLowerCase()));
+
+  // Dragging by the grip. Pointer events work with touch too, and in the desktop window.
+  const drag = (line) => (start) => {
+    if (start.button !== 0) return;
+    start.preventDefault();
+    setDragging(line);
+    const over = (e) => {
+      const row = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-resource]');
+      if (!row) return;
+      const to = Number(row.dataset.resource);
+      setCfg((c) => {
+        const now = resources(c.body);
+        const from = now.findIndex((r) => c.body[r.index] === line);
+        if (from < 0 || from === to || !now[to]) return c;
+        const body = [...c.body];
+        body.splice(now[from].index, 1);
+        body.splice(now[to].index, 0, line);
+        return { ...c, body };
+      });
+    };
+    const drop = () => {
+      setDragging(null);
+      removeEventListener('pointermove', over);
+      removeEventListener('pointerup', drop);
+      removeEventListener('pointercancel', drop);
+    };
+    addEventListener('pointermove', over);
+    addEventListener('pointerup', drop);
+    addEventListener('pointercancel', drop);
   };
 
   const field = ([key, label, kind, extra]) => {
@@ -149,14 +197,17 @@ function Editor() {
       </div>
 
       <Card title="Resources" note="They start from top to bottom" action={<Button icon={Plus} onClick={() => setAdding(true)}>Add resource</Button>}>
-        {list.map((r, i) => (
-          <div className="list-row" key={`${r.index}-${r.name}`}>
+        {list.length > 5 && <label className="pma-filter"><Search size={14} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a resource" aria-label="Find a resource" /></label>}
+        {find && <p className="dim small">{shownResources.length} of {list.length}. Clear the search to change the order.</p>}
+        {shownResources.map((r) => (
+          <div className={`list-row ${dragging === cfg.body[r.index] ? 'dragging' : ''}`} data-resource={r.at} key={`${r.index}-${r.name}`}>
+            <span className={`grip ${find ? 'off' : ''}`} title="Drag to change the order" aria-hidden="true" onPointerDown={find ? undefined : drag(cfg.body[r.index])}><GripVertical size={15} /></span>
             <label className="choice grow">
               <input type="checkbox" checked={r.on} onChange={(e) => setBody(cfg.body.map((line, n) => (n === r.index ? toggleLine(line, e.target.checked) : line)))} />
               <span><b>{r.name}</b>{!r.on && <small>Switched off</small>}</span>
             </label>
-            <button type="button" className="icon-btn" aria-label={`Start ${r.name} earlier`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={15} /></button>
-            <button type="button" className="icon-btn" aria-label={`Start ${r.name} later`} disabled={i === list.length - 1} onClick={() => move(i, 1)}><ArrowDown size={15} /></button>
+            <button type="button" className="icon-btn" aria-label={`Start ${r.name} earlier`} disabled={!!find || r.at === 0} onClick={() => move(r.at, -1)}><ArrowUp size={15} /></button>
+            <button type="button" className="icon-btn" aria-label={`Start ${r.name} later`} disabled={!!find || r.at === list.length - 1} onClick={() => move(r.at, 1)}><ArrowDown size={15} /></button>
             <button type="button" className="icon-btn" aria-label={`Remove ${r.name}`} onClick={() => setBody(cfg.body.filter((_, n) => n !== r.index))}><Trash2 size={15} /></button>
           </div>
         ))}

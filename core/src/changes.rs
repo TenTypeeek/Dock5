@@ -66,6 +66,7 @@ pub fn describe(app: &App, cmd: &str, a: &Value) -> Option<Change> {
         }
         "update_artifacts" => ("server", format!("Updated FXServer to {}", a.get("build").and_then(Value::as_u64).unwrap_or_default())),
         "update_txadmin" => ("server", "Updated txAdmin".into()),
+        "db_backup_delete" => ("database", format!("Deleted a backup of {}", text(a, "db"))),
         "db_restore" => ("database", format!("Restored a backup of {}", text(a, "db"))),
         "fx_terminate" => ("server", "Server terminated".into()),
         "clear_cache" => ("server", "Cleared the cache".into()),
@@ -74,6 +75,8 @@ pub fn describe(app: &App, cmd: &str, a: &Value) -> Option<Change> {
         "fm_write" => ("files", format!("Edited {}", text(a, "path"))),
         "fm_create" => ("files", format!("Created {}", text(a, "path"))),
         "fm_rename" => ("files", format!("Renamed {} to {}", text(a, "from"), text(a, "to"))),
+        "fm_zip" => ("files", format!("Zipped {}", text(a, "path"))),
+        "fm_unzip" => ("files", format!("Unzipped {}", text(a, "path"))),
         "fm_delete" => ("files", format!("Deleted {}", text(a, "path"))),
         "fm_upload" => ("files", format!("Uploaded {}", text(a, "path"))),
         "db_create" => ("database", format!("Created the database {}", text(a, "name"))),

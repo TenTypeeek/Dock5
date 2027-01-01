@@ -1,15 +1,15 @@
 // The database screen, laid out like phpMyAdmin: databases and tables on the left, tabs on the right.
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, Database as DatabaseIcon, DatabaseZap, Download, Eraser, HardDriveDownload, Play, Plus, RefreshCw, Search, Table2, Trash2, Upload,
+  ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Database as DatabaseIcon, DatabaseZap, Download, Eraser, HardDriveDownload, Pencil, Play, Plus, RefreshCw, Search, Table2, Trash2, Upload, X,
 } from 'lucide-react';
 import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import Select from '../Select.jsx';
-import { Combo } from '../pickers.jsx';
+import { Combo, Modal } from '../pickers.jsx';
 import Slider from '../Slider.jsx';
-import Backups from './Backups.jsx';
-import { size } from '../format.js';
+import Backups, { useDownload } from './Backups.jsx';
+import { lastPart, size } from '../format.js';
 import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 import { SkeletonCard, SkeletonRows } from '../loading.jsx';
 
@@ -264,10 +264,19 @@ function useTableActions(db, after) {
 }
 
 function Browse({ db, table }) {
-  const { call, ask } = useApp();
+  const { call, ask, can, toast } = useApp();
+  const editor = can('database_edit');
   const info = useColumns(db, table);
   const [page, setPage] = useState(0);
-  const rows = useLoad(() => invoke('db_rows', { db, table, page }), [db, table, page]);
+  const [sort, setSort] = useState({ by: null, desc: false });
+  const [filter, setFilter] = useState({ column: '', text: '' });
+  const [typed, setTyped] = useState({ column: '', text: '' });
+  const [editing, setEditing] = useState(null);
+  const view = { sort: sort.by, desc: sort.desc, text: filter.text, column: filter.column || null };
+  const rows = useLoad(() => invoke('db_rows', { db, table, page, view }), [db, table, page, sort, filter]);
+  const apply = (next) => { setTyped(next); setFilter(next); setPage(0); };
+  // Ascending, then descending, then back to the table's own order.
+  const sortBy = (by) => { setSort((s) => (s.by !== by ? { by, desc: false } : s.desc ? { by: null, desc: false } : { by, desc: true })); setPage(0); };
   const data = rows.data;
   if (rows.error) return <Failed error={rows.error} />;
   if (!data) return <SkeletonCard rows={8} />;
@@ -282,7 +291,13 @@ function Browse({ db, table }) {
       : { input: current, suggestions: [...new Set([...(await existing(db, table, column).catch(() => [])), ...(now(meta?.Type) ? [now(meta.Type)] : []), ...(meta?.Null === 'YES' ? ['NULL'] : [])])] };
     const value = await ask(fixed ? `${table}.${column}` : `${table}.${column}\nType NULL for an empty value.`, { ...options, confirm: 'Save' });
     if (value === null) return;
-    if (await call('db_update', { db, table, key: keyOf(row), column, value: value === 'NULL' ? null : value })) rows.reload();
+    if (await call('db_update', { db, table, key: keyOf(row), set: [[column, value === 'NULL' ? null : value]] })) rows.reload();
+  };
+  const saveRow = async (row, set) => {
+    if (!(await call('db_update', { db, table, key: keyOf(row), set }))) return;
+    setEditing(null);
+    toast('Row saved');
+    rows.reload();
   };
   const erase = async (row) => {
     const label = keyOf(row).map(([k, v]) => `${k} = ${v}`).join(', ');
@@ -291,19 +306,65 @@ function Browse({ db, table }) {
   };
   const from = data.total ? page * data.page + 1 : 0;
 
+  const canEdit = editor && data.keys.length > 0;
+
   return (
     <>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); apply(typed); }}>
+        <Select label="Column to filter" value={typed.column} onChange={(column) => setTyped({ column, text: '' })}
+          options={[{ value: '', label: 'Any column' }, ...data.grid.columns.map((c) => ({ value: c, label: c }))]} />
+        <span className="grow">
+          {typed.column && editor
+            ? <ValueInput key={typed.column} db={db} table={table} column={typed.column} type={records(info.data?.[0]).find((c) => c.Field === typed.column)?.Type ?? ''} value={typed.text} onChange={(text) => setTyped((t) => ({ ...t, text }))} placeholder="Any" />
+            : <input className="fill" aria-label="Text to look for" placeholder="Rows containing…" value={typed.text} onChange={(e) => setTyped((t) => ({ ...t, text: e.target.value }))} />}
+        </span>
+        <button type="submit" className="btn outline"><Search size={15} />Filter</button>
+        {filter.text && <button type="button" className="btn ghost" onClick={() => apply({ column: '', text: '' })}><X size={15} />Clear</button>}
+      </form>
       <div className="row">
         <span>Rows {from}–{Math.min(data.total, (page + 1) * data.page)} of {data.total}</span>
-        <span className="dim">{data.keys.length ? 'Double-click a cell to edit it' : 'No primary key, so rows are read only'}</span>
+        <span className="dim">{!editor ? '' : data.keys.length ? 'Press the pencil to edit a row, or double-click a cell' : 'No primary key, so rows are read only'}</span>
         <span className="grow" />
         <Button variant="ghost" icon={RefreshCw} aria-label="Reload" onClick={rows.reload} />
         <Button variant="ghost" icon={ChevronLeft} aria-label="Previous page" disabled={page === 0} onClick={() => setPage(page - 1)} />
         <span className="dim">{page + 1}/{Math.max(1, Math.ceil(data.total / data.page))}</span>
         <Button variant="ghost" icon={ChevronRight} aria-label="Next page" disabled={(page + 1) * data.page >= data.total} onClick={() => setPage(page + 1)} />
       </div>
-      <div className="panel"><Grid grid={data.grid} onEdit={data.keys.length ? edit : null} onDelete={data.keys.length ? erase : null} /></div>
+      <div className="panel"><Grid grid={data.grid} sort={sort} onSort={sortBy} onRow={canEdit ? setEditing : null} onEdit={canEdit ? edit : null} onDelete={canEdit ? erase : null} /></div>
+      {filter.text && !data.total && <p className="dim">No rows match.</p>}
+      {editing && <RowForm db={db} table={table} columns={data.grid.columns} meta={records(info.data?.[0])} row={editing} close={() => setEditing(null)} save={(set) => saveRow(editing, set)} />}
     </>
+  );
+}
+
+/** Every column of one row, saved together. Only what was changed is written. */
+function RowForm({ db, table, columns, meta, row, close, save }) {
+  const start = () => Object.fromEntries(columns.map((c, i) => [c, { text: row[i] === null ? '' : String(row[i]), empty: row[i] === null }]));
+  const [values, setValues] = useState(start);
+  const set = (column, change) => setValues((v) => ({ ...v, [column]: { ...v[column], ...change } }));
+  const before = start();
+  const changed = columns.filter((c) => values[c].empty !== before[c].empty || (!values[c].empty && values[c].text !== before[c].text));
+
+  return (
+    <Modal title={`Edit a row of ${table}`} close={close} wide>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(changed.map((c) => [c, values[c].empty ? null : values[c].text])); }}>
+        <div className="row-form">
+          {columns.map((c) => {
+            const info = meta.find((m) => m.Field === c);
+            // Shown, but not something to type over.
+            const fixed = /GENERATED/i.test(String(info?.Extra)) || /blob|binary/i.test(String(info?.Type));
+            return (
+              <div className="row-field" key={c}>
+                <span><b>{c}</b><small className="dim">{info?.Type}</small></span>
+                <ValueInput db={db} table={table} column={c} type={info?.Type ?? ''} value={values[c].text} disabled={fixed || values[c].empty} onChange={(text) => set(c, { text })} />
+                {info?.Null === 'YES' && !fixed ? <label><input type="checkbox" checked={values[c].empty} onChange={(e) => set(c, { empty: e.target.checked })} />NULL</label> : <span />}
+              </div>
+            );
+          })}
+        </div>
+        <div className="row end"><button type="submit" className="btn solid" disabled={!changed.length}>Save row</button></div>
+      </form>
+    </Modal>
   );
 }
 
@@ -501,10 +562,17 @@ function Operations({ db, table, openTable, reload }) {
 
 function Export({ db }) {
   const { call, toast } = useApp();
+  const download = useDownload(db);
+  const run = async () => {
+    const file = await call('db_backup', { db });
+    if (!file) return;
+    if (web) await download(lastPart(file));
+    else toast(`Saved ${file}`);
+  };
   return (
     <Card title={`Export ${db}`}>
-      <p className="dim">Saves the whole database as a .sql file in Dock5’s backup folder.</p>
-      <div><Button variant="solid" icon={Download} busyLabel="Exporting" onClick={async () => { const file = await call('db_backup', { db }); if (file) toast(`Saved ${file}`); }}>Export database</Button></div>
+      <p className="dim">{web ? 'Downloads the whole database as a .sql file. A copy stays under Backups.' : 'Saves the whole database as a .sql file in Dock5’s backup folder.'}</p>
+      <div><Button variant="solid" icon={Download} busyLabel="Exporting" onClick={run}>Export database</Button></div>
     </Card>
   );
 }
@@ -534,12 +602,17 @@ function Import({ db, reload }) {
   );
 }
 
-function Grid({ grid, onEdit, onDelete }) {
+function Grid({ grid, sort, onSort, onRow, onEdit, onDelete }) {
   return (
     <div className="scroll">
-      <table className="data"><thead><tr>{grid.columns.map((c, i) => <th key={i}>{c}</th>)}{onDelete && <th />}</tr></thead><tbody>
+      <table className="data"><thead><tr>{onRow && <th />}{grid.columns.map((c, i) => (
+        <th key={i} aria-sort={sort?.by === c ? (sort.desc ? 'descending' : 'ascending') : undefined}>
+          {onSort ? <button type="button" className="sort" title={`Sort by ${c}`} onClick={() => onSort(c)}>{c}{sort.by === c && (sort.desc ? <ArrowDown size={13} /> : <ArrowUp size={13} />)}</button> : c}
+        </th>
+      ))}{onDelete && <th />}</tr></thead><tbody>
         {grid.rows.map((row, r) => (
           <tr key={r}>
+            {onRow && <td><button type="button" className="icon-btn" title="Edit row" aria-label="Edit row" onClick={() => onRow(row)}><Pencil size={14} /></button></td>}
             {row.map((v, i) => (
               <td key={i} className={v === null ? 'null' : ''} title={String(v).slice(0, 2000)} onDoubleClick={onEdit ? () => onEdit(row, i) : undefined}>
                 {v === null ? 'NULL' : String(v).slice(0, 200)}

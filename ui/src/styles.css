@@ -602,3 +602,20 @@ details[open] > :not(summary) { animation: rise .25s ease both; }
 .field small { font-size: 12px; }
 .problem summary { display: flex; flex-direction: column; gap: 2px; cursor: pointer; padding: 8px 10px; border-radius: 10px; background: var(--soft); }
 .problem code { display: block; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+
+/* Console search, sortable columns, row editing, dragging and file search. */
+.toolbar .console-find { width: 240px; }
+.viewer-tree > .pma-filter { margin: 8px 8px 0; }
+.file-actions { gap: 0; }
+.file-actions .icon-btn { width: 22px; height: 24px; flex: none; }
+.data th .sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.data th .sort:hover { color: var(--text); }
+.row-form { display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow: auto; }
+.row-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 70px; gap: 10px; align-items: center; }
+.row-field > span:first-child { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.row-field label { display: flex; align-items: center; gap: 6px; }
+.grip { display: flex; cursor: grab; touch-action: none; opacity: .6; }
+.grip.off { visibility: hidden; }
+.list-row.dragging { outline: 2px solid var(--text); }
+.found { list-style: none; padding: 8px; }
+.found button { width: 100%; }

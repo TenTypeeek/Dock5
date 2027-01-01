@@ -3,6 +3,7 @@
 mod access;
 mod address;
 mod alerts;
+mod archive;
 mod backups;
 mod bridge;
 mod builds;
@@ -135,13 +136,18 @@ impl App {
         result
     }
 
+    /// A database backup's place on disk, for the web panel to send to the browser.
+    pub fn backup_path(&self, db: &str, file: &str) -> R<std::path::PathBuf> {
+        backups::path(self, db, file)
+    }
+
     /// Like `invoke`, for a caller that says which server it means.
     pub fn invoke_for(&self, server: &str, cmd: &str, a: Value) -> R<Value> {
         // These do not act on the selected server, so a stale choice must not block them.
         const ANY: &[&str] = &[
             "platform", "get_settings", "save_settings", "overview", "performance", "clean_up", "changes", "servers_dir", "server_folders",
             "address", "fx_builds", "browse", "create_server", "add_server", "delete_server", "server_save", "db_overview", "db_drop",
-            "db_set_shared", "mcp_info", "install_mariadb", "install_fxserver", "updates_check", "update_artifacts", "update_txadmin", "test_webhook", "dock5_info", "system_update", "db_backups",
+            "db_set_shared", "mcp_info", "install_mariadb", "install_fxserver", "updates_check", "update_artifacts", "update_txadmin", "test_webhook", "dock5_info", "system_update", "db_backups", "db_backup_delete",
         ];
         // Everything else is refused rather than run on some other server.
         if !ANY.contains(&cmd) && !self.store.get().servers.iter().any(|s| s.path == server) {
@@ -217,6 +223,7 @@ impl App {
             "dock5_info" => out(updates::dock5()),
             "system_update" => out(updates::request_update(self, arg::<Option<bool>>(&a, "prerelease")?.unwrap_or(false))?),
             "db_backups" => out(backups::list(self, &arg::<String>(&a, "db")?)),
+            "db_backup_delete" => out(backups::delete(self, &arg::<String>(&a, "db")?, &arg::<String>(&a, "file")?)?),
             "db_restore" => out(backups::restore(self, &arg::<String>(&a, "db")?, &arg::<String>(&a, "file")?)?),
             "fx_terminate" => {
                 let server = store.get().server()?.clone();
@@ -237,6 +244,9 @@ impl App {
             "fm_delete" => out(explorer::delete(store, &arg::<String>(&a, "path")?)?),
             "fm_upload" => out(explorer::upload(store, &arg::<String>(&a, "path")?, &arg::<String>(&a, "data")?)?),
             "fm_download" => out(explorer::download(store, &arg::<String>(&a, "path")?)?),
+            "fm_search" => out(explorer::search(store, &arg::<String>(&a, "text")?)?),
+            "fm_zip" => out(archive::zip(store, &arg::<String>(&a, "path")?)?),
+            "fm_unzip" => out(archive::unzip(store, &arg::<String>(&a, "path")?)?),
             "fm_import" => out(database::import_file(&store.get().active_db(), &arg::<String>(&a, "db")?, &explorer::sql_file(store, &arg::<String>(&a, "path")?)?)?),
             "mcp_info" => out(serde_json::json!({
                 "token": mcp::secret(&store.dir, "mcp_token")?,
@@ -280,15 +290,8 @@ impl App {
             "db_list" => out(database::db_list(store)?),
             "db_create" => out(database::db_create(store, arg(&a, "name")?)?),
             "db_tables" => out(database::db_tables(store, arg(&a, "db")?)?),
-            "db_rows" => out(database::db_rows(store, arg(&a, "db")?, arg(&a, "table")?, arg(&a, "page")?)?),
-            "db_update" => out(database::db_update(
-                store,
-                arg(&a, "db")?,
-                arg(&a, "table")?,
-                arg(&a, "key")?,
-                arg(&a, "column")?,
-                arg(&a, "value")?,
-            )?),
+            "db_rows" => out(database::db_rows(store, arg(&a, "db")?, arg(&a, "table")?, arg(&a, "page")?, arg::<Option<database::View>>(&a, "view")?.unwrap_or_default())?),
+            "db_update" => out(database::db_update(store, arg(&a, "db")?, arg(&a, "table")?, arg(&a, "key")?, arg(&a, "set")?)?),
             "db_delete" => out(database::db_delete(store, arg(&a, "db")?, arg(&a, "table")?, arg(&a, "key")?)?),
             "db_query" => out(database::db_query(store, arg(&a, "db")?, arg(&a, "sql")?)?),
             "db_import" => out(database::db_import(store, arg(&a, "db")?, arg(&a, "file")?)?),

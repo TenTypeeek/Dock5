@@ -3,6 +3,7 @@
 use crate::{alerts, database, err, services, App, R};
 use serde::Serialize;
 use std::fs;
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize, Debug)]
@@ -39,16 +40,30 @@ pub fn list(app: &App, db: &str) -> Vec<Backup> {
     found
 }
 
-/// Puts a backup back, after saving what is there now.
-pub fn restore(app: &App, db: &str, file: &str) -> R<()> {
-    let _job = app.job.lock().unwrap();
-    // Only a name from the list, so no other file can be asked for.
+/// Where a backup is. Only a name from the list, so no other file can be asked for.
+pub fn path(app: &App, db: &str, file: &str) -> R<PathBuf> {
     if !list(app, db).iter().any(|b| b.file == file) {
         return Err("That backup no longer exists.".into());
     }
+    Ok(app.store.dir.join("backups").join(file))
+}
+
+/// Removes a manual backup. Automatic ones are left to the schedule.
+pub fn delete(app: &App, db: &str, file: &str) -> R<()> {
+    let _job = app.job.lock().unwrap();
+    if parse(file).is_some_and(|(_, _, auto)| auto) {
+        return Err("Automatic backups are removed by the schedule.".into());
+    }
+    fs::remove_file(path(app, db, file)?).map_err(err)
+}
+
+/// Puts a backup back, after saving what is there now.
+pub fn restore(app: &App, db: &str, file: &str) -> R<()> {
+    let _job = app.job.lock().unwrap();
+    let from = path(app, db, file)?;
     let settings = app.store.get().active_db();
     database::backup(&settings, &app.store.dir, db.to_string())?;
-    database::import_file(&settings, db, &app.store.dir.join("backups").join(file))
+    database::import_file(&settings, db, &from)
 }
 
 fn now() -> u64 {

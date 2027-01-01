@@ -52,7 +52,7 @@ export function Activity({ notes, clear }) {
   });
 
   const items = [
-    ...notes.map((text) => ({ text, icon: TriangleAlert, alert: true })),
+    ...notes.map((n) => ({ text: n.text, icon: TriangleAlert, alert: true, meta: ago(n.at) })),
     ...changes.slice(0, 6).map((c) => ({ text: c.text, icon: KINDS[c.kind] ?? HistoryIcon, meta: `${c.server} · ${ago(c.at)}`, fresh: c.at > seen })),
   ];
 

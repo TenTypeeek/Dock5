@@ -25,7 +25,7 @@ fn root(store: &Store) -> R<PathBuf> {
 }
 
 /// The path as asked for, after checking that what it really points at is inside the server.
-fn inside(store: &Store, path: &str) -> R<(Vec<String>, PathBuf)> {
+pub(crate) fn inside(store: &Store, path: &str) -> R<(Vec<String>, PathBuf)> {
     let root = root(store)?;
     let parts = access::normalize(path).ok_or("That name is not allowed.")?;
     if access::resolve(&root, &[String::new()], &parts).1 != Level::Full {
@@ -36,7 +36,7 @@ fn inside(store: &Store, path: &str) -> R<(Vec<String>, PathBuf)> {
 }
 
 /// Like `inside`, for something that will be changed: never the server folder itself.
-fn target(store: &Store, path: &str) -> R<PathBuf> {
+pub(crate) fn target(store: &Store, path: &str) -> R<PathBuf> {
     let (parts, full) = inside(store, path)?;
     if parts.is_empty() {
         return Err("The server folder itself cannot be changed.".into());
@@ -99,6 +99,40 @@ pub fn sizes(store: &Store, path: &str) -> R<Vec<FolderSize>> {
             Some(FolderSize { name: e.file_name().into_string().ok()?, size, partial: left == 0 })
         })
         .collect())
+}
+
+#[derive(Serialize)]
+pub struct Found {
+    path: String,
+    dir: bool,
+}
+
+/// Files and folders whose name contains `text`. Links are not followed, and the
+/// search stops after enough results or a very large tree.
+pub fn search(store: &Store, text: &str) -> R<Vec<Found>> {
+    let mut found = vec![];
+    let text = text.trim().to_lowercase();
+    if !text.is_empty() {
+        look(&root(store)?, "", &text, &mut 200_000, &mut found);
+    }
+    Ok(found)
+}
+
+fn look(dir: &std::path::Path, at: &str, text: &str, left: &mut u32, found: &mut Vec<Found>) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if *left == 0 || found.len() >= 200 {
+            return;
+        }
+        *left -= 1;
+        let (Ok(kind), Ok(name)) = (entry.file_type(), entry.file_name().into_string()) else { continue };
+        let path = if at.is_empty() { name.clone() } else { format!("{at}/{name}") };
+        if name.to_lowercase().contains(text) {
+            found.push(Found { path: path.clone(), dir: kind.is_dir() });
+        }
+        if kind.is_dir() {
+            look(&entry.path(), &path, text, left, found);
+        }
+    }
 }
 
 pub fn read(store: &Store, path: &str) -> R<String> {

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Save, Shuffle } from 'lucide-react';
+import { Save, Shuffle, Trash2 } from 'lucide-react';
 import { invoke } from '../api.js';
 import { useApp, useLoad } from '../context.js';
+import { useUnsaved } from '../unsaved.js';
 import { Bone } from '../loading.jsx';
 import Select from '../Select.jsx';
 import { LogoPicker } from '../ServerLogo.jsx';
 import { Button, Card, Chip, Empty, Page, Segmented } from '../ui.jsx';
 import { TYPES, typeNote } from '../types.js';
+import { showServers } from './Settings.jsx';
 
 const fields = (s) => ({ name: s.name, build: s.build ?? '', port: s.port, txa_port: s.txa_port, max_slots: s.max_slots ?? 0, autostart: !!s.autostart,
   timezone: s.timezone ?? '', cache_hour: s.cache_hour ?? -1,
@@ -20,7 +22,7 @@ export default function ServerSettings() {
 }
 
 function Form({ server }) {
-  const { profiles, status, call, ask, toast, reload, refreshProfiles, helpPorts } = useApp();
+  const { profiles, status, call, ask, toast, reload, refreshProfiles, helpPorts, go, owner } = useApp();
   const [form, setForm] = useState(() => fields(server));
   const builds = useLoad(() => invoke('fx_builds'), []);
   const running = !!status.fxserver.running;
@@ -33,6 +35,7 @@ function Form({ server }) {
   const changes = { ...form, port: number(form.port), txa_port: number(form.txa_port), max_slots: number(form.max_slots) };
   const before = fields(server);
   const changed = Object.keys(before).some((k) => JSON.stringify(before[k]) !== JSON.stringify(changes[k]));
+  useUnsaved(changed ? `${server.name}'s settings` : '');
   const presenceChanged = JSON.stringify(before.presence) !== JSON.stringify(changes.presence);
   const presence = (key, value) => setForm((f) => ({ ...f, presence: { ...f.presence, [key]: value } }));
   const needsRestart = ['build', 'port', 'txa_port', 'max_slots', 'timezone'].some((k) => before[k] !== changes[k]);
@@ -43,7 +46,9 @@ function Form({ server }) {
     const note = dev ? 'It will run with 10 player slots. Your current number is remembered.' : 'It gets its earlier number of slots back. Custom clothing then needs Element Club if that is more than 10.';
     if (!(await ask(`Switch ${server.name} to ${dev ? 'development' : 'production'}? ${note}${running ? ' The server restarts, so players are disconnected.' : ''}`, { confirm: 'Switch' }))) return;
     if (await call('set_dev', { dev })) {
-      await reload();
+      const next = (await reload()).servers.find((s) => s.path === server.path);
+      // Switching type changes the slot limit; other edits are kept.
+      if (next) setForm((f) => ({ ...f, max_slots: next.max_slots ?? 0 }));
       refreshProfiles();
     }
   };
@@ -52,7 +57,9 @@ function Form({ server }) {
     if (running && needsRestart && !(await ask('This restarts the server, so players are disconnected.', { confirm: 'Save and restart' }))) return;
     const restarted = await call('server_save', { path: server.path, changes });
     if (restarted === undefined) return;
-    await reload();
+    const next = (await reload()).servers.find((s) => s.path === server.path);
+    // As saved, which may differ from what was typed, such as a trimmed name.
+    if (next) setForm(fields(next));
     refreshProfiles();
     toast(running && needsRestart ? 'Saved and restarted' : running && presenceChanged ? 'Saved. Restart the server to change the Discord status.' : 'Saved');
     if (before.port !== changes.port || before.txa_port !== changes.txa_port) helpPorts();
@@ -126,6 +133,10 @@ function Form({ server }) {
             if (await call('clear_cache')) toast('Cache cleared');
           }}>Clear now</Button></div>
         </Card>
+        {owner && <Card title="Remove or delete">
+          <p className="dim small">Taking a server off the list keeps its files. Deleting it is done from the same place, under Dock5 settings.</p>
+          <div><Button icon={Trash2} onClick={() => { showServers(); go('settings'); }}>Go to remove or delete</Button></div>
+        </Card>}
         <Card title="Limits">
           <div className="field">Most player slots txAdmin may allow
             <div className="presets">

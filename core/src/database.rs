@@ -122,7 +122,41 @@ pub struct Table {
     page: u64,
 }
 
-pub fn db_rows(store: &Store, db: String, table: String, page: u64) -> R<Table> {
+/// How the rows of a table are ordered and narrowed down, all of it optional.
+#[derive(serde::Deserialize, Default)]
+pub struct View {
+    sort: Option<String>,
+    #[serde(default)]
+    desc: bool,
+    /// Text a row has to contain, in `column` or else in any column.
+    #[serde(default)]
+    text: String,
+    column: Option<String>,
+}
+
+/// The WHERE and ORDER BY of a view. Only real column names are used, and the
+/// text is passed separately, so this stays safe for those who may only read.
+fn view_sql(view: &View, columns: &[String]) -> R<(String, String, Vec<Value>)> {
+    let known = |name: &String| columns.contains(name).then(|| ident(name)).ok_or_else(|| format!("There is no column {name}."));
+    let (mut filter, mut params) = (String::new(), vec![]);
+    if !view.text.is_empty() {
+        let searched = match &view.column {
+            Some(column) => vec![known(column)?],
+            None => columns.iter().map(|c| ident(c)).collect(),
+        };
+        let like = format!("%{}%", view.text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let tests: Vec<String> = searched.iter().map(|c| format!("CAST({c} AS CHAR) LIKE ?")).collect();
+        params = vec![Value::from(like); tests.len()];
+        filter = format!(" WHERE {}", tests.join(" OR "));
+    }
+    let order = match &view.sort {
+        Some(column) => format!(" ORDER BY {}{}", known(column)?, if view.desc { " DESC" } else { "" }),
+        None => String::new(),
+    };
+    Ok((filter, order, params))
+}
+
+pub fn db_rows(store: &Store, db: String, table: String, page: u64, view: View) -> R<Table> {
     let mut conn = connect(&store.get().active_db(), Some(&db))?;
     let keys: Vec<String> = conn
         .exec(
@@ -131,12 +165,18 @@ pub fn db_rows(store: &Store, db: String, table: String, page: u64) -> R<Table> 
             (&db, &table),
         )
         .map_err(err)?;
+    let columns: Vec<String> = conn
+        .exec("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION", (&db, &table))
+        .map_err(err)?;
+    let (filter, order, params) = view_sql(&view, &columns)?;
     let total: u64 = conn
-        .query_first(format!("SELECT COUNT(*) FROM {}", ident(&table)))
+        .exec_first(format!("SELECT COUNT(*) FROM {}{filter}", ident(&table)), params.clone())
         .map_err(err)?
         .unwrap_or(0);
-    let sql = format!("SELECT * FROM {} LIMIT {PAGE} OFFSET {}", ident(&table), page.saturating_mul(PAGE));
-    let grid = run(&mut conn, &sql)?.pop().ok_or("Empty result")?;
+    let sql = format!("SELECT * FROM {}{filter}{order} LIMIT {PAGE} OFFSET {}", ident(&table), page.saturating_mul(PAGE));
+    let found: Vec<mysql::Row> = conn.exec(sql, params).map_err(err)?;
+    let rows = found.into_iter().map(|row| row.unwrap().into_iter().map(to_json).collect()).collect();
+    let grid = Grid { columns, rows, affected: 0, truncated: false };
     Ok(Table { grid, keys, total, page: PAGE })
 }
 
@@ -149,17 +189,16 @@ fn key_clause(key: &[(String, String)]) -> R<(String, Vec<Value>)> {
     Ok((clause, key.iter().map(|(_, v)| Value::from(v.as_str())).collect()))
 }
 
-pub fn db_update(
-    store: &Store,
-    db: String,
-    table: String,
-    key: Vec<(String, String)>,
-    column: String,
-    value: Option<String>,
-) -> R<()> {
-    let (clause, mut params) = key_clause(&key)?;
-    params.insert(0, value.map(Value::from).unwrap_or(Value::NULL));
-    let sql = format!("UPDATE {} SET {} = ? WHERE {clause} LIMIT 1", ident(&table), ident(&column));
+/// Changes columns of one row, all at once or not at all.
+pub fn db_update(store: &Store, db: String, table: String, key: Vec<(String, String)>, set: Vec<(String, Option<String>)>) -> R<()> {
+    let (clause, keys) = key_clause(&key)?;
+    if set.is_empty() {
+        return Ok(());
+    }
+    let columns = set.iter().map(|(c, _)| format!("{} = ?", ident(c))).collect::<Vec<_>>().join(", ");
+    let mut params: Vec<Value> = set.into_iter().map(|(_, v)| v.map(Value::from).unwrap_or(Value::NULL)).collect();
+    params.extend(keys);
+    let sql = format!("UPDATE {} SET {columns} WHERE {clause} LIMIT 1", ident(&table));
     connect(&store.get().active_db(), Some(&db))?.exec_drop(sql, params).map_err(err)
 }
 
@@ -262,5 +301,21 @@ pub fn backup(s: &Settings, data: &Path, db: String) -> R<String> {
     } else {
         let _ = std::fs::remove_file(&file);
         Err(format!("Backup failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn views_only_use_real_columns_and_pass_text_apart() {
+        let columns = vec!["id".to_string(), "name".to_string()];
+        let view = View { sort: Some("name".into()), desc: true, text: "50%_".into(), column: None };
+        let (filter, order, params) = view_sql(&view, &columns).unwrap();
+        assert_eq!(filter, " WHERE CAST(`id` AS CHAR) LIKE ? OR CAST(`name` AS CHAR) LIKE ?");
+        assert_eq!(order, " ORDER BY `name` DESC");
+        assert_eq!(params, vec![Value::from("%50\\%\\_%"); 2]);
+        assert!(view_sql(&View { sort: Some("1; DROP TABLE x".into()), ..View::default() }, &columns).is_err());
     }
 }
