@@ -7,7 +7,7 @@ import { Bars } from '../charts.jsx';
 import { size } from '../format.js';
 import { Tween } from '../motion.js';
 import { LogoPicker } from '../ServerLogo.jsx';
-import LoadMeter from '../LoadMeter.jsx';
+import LoadMeter, { DiskWarning } from '../LoadMeter.jsx';
 import { Bone, SkeletonRows } from '../loading.jsx';
 import { Button, Empty, Page } from '../ui.jsx';
 
@@ -72,6 +72,7 @@ export default function Home() {
       </div>
 
       <div className="bento">
+        <DiskWarning perf={perf} />
         <section className="tile feature">
           <span className="tag">Players online</span>
           <strong>{value(profile?.online ? <Tween value={players.length} /> : '–')}{profile?.online && <small>of {profile.max}</small>}</strong>
