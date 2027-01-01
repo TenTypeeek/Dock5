@@ -57,6 +57,8 @@ What was changed through Dock5, and when.
 
 Newer FXServer and txAdmin versions, automatic backups, the Discord webhook for crash alerts, and Dock5's own updates.
 
+On the **Updates** page you can check for a new Dock5 and install it when you like. When a **pre-release** is out you can try it there too. It may be unstable, so back up first; automatic updates never install one.
+
 ## Accounts
 
 On the web panel the owner adds users and picks what each may do. The desktop app has no accounts.

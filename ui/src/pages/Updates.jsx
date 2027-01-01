@@ -80,6 +80,21 @@ function Dock5() {
     }
   };
 
+  const tryPre = async () => {
+    const version = d.pre.replace(/^v/, '');
+    if (!(await ask(`${version} is a pre-release. It can be unstable and may break things, and you cannot go back to ${d.version} from here. Back up your databases first. Dock5 restarts and your servers stop for a few minutes. Install it anyway?`, { confirm: 'Install pre-release' }))) return;
+    if (web) {
+      if (await call('system_update', { prerelease: true })) { setStarted(true); toast('Updating. This page reconnects when Dock5 is back.'); }
+      return;
+    }
+    try {
+      await updateDesktop(true);
+      toast('That pre-release is no longer there.');
+    } catch (e) {
+      toast(e, true);
+    }
+  };
+
   const update = async () => {
     if (!(await ask('Update Dock5 to the latest version? It restarts, and your servers stop for a few minutes. The ones running now are started again.', { confirm: 'Update Dock5' }))) return;
     if (await call('system_update')) { setStarted(true); toast('Updating. This page reconnects when Dock5 is back.'); }
@@ -98,6 +113,14 @@ function Dock5() {
         : !d.can_update ? <p className="dim small">Run the install command once more on the server, and updating from here becomes available.</p>
           : me?.user?.owner ? <div><Button variant="solid" icon={ArrowUpCircle} busyLabel="Starting" disabled={started || !d.newer} onClick={update}>{started ? 'Updating…' : d.newer ? `Update to ${d.latest}` : 'Update Dock5'}</Button></div>
             : <p className="dim small">Only the owner can update Dock5.</p>}
+      {d.pre && (!web || me?.user?.owner) && (
+        <div className="row">
+          <span className="grow">Pre-release <b>{d.pre.replace(/^v/, '')}</b> is out for testing. It may be unstable.</span>
+          {!web || d.can_prerelease
+            ? <Button busyLabel="Starting" disabled={started} onClick={tryPre}>Try pre-release</Button>
+            : <span className="dim small">Update Dock5 once, or run the install command again, to install pre-releases from here.</span>}
+        </div>
+      )}
       {web && d.log && <details><summary>Last update</summary><pre className="update-log">{d.log}</pre></details>}
     </Card>
   );

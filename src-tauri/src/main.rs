@@ -32,11 +32,16 @@ static UPDATING: AtomicBool = AtomicBool::new(false);
 /// Installs a newer release if there is one. Only updates signed with Dock5's key
 /// are accepted. The app closes for the installer and opens again afterwards.
 /// Returns only when there was nothing to install, or it could not be done.
-async fn install_latest(app: &tauri::AppHandle, core: &Arc<App>) -> Result<(), String> {
+/// `tag` names a pre-release to take instead of the latest release.
+async fn install_latest(app: &tauri::AppHandle, core: &Arc<App>, tag: Option<String>) -> Result<(), String> {
     let stopping = core.clone();
     let resume = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join(RESUME);
-    let updater = app
-        .updater_builder()
+    let mut builder = app.updater_builder();
+    if let Some(tag) = tag {
+        let url = format!("https://github.com/TenTypeeek/Dock5/releases/download/{tag}/latest.json");
+        builder = builder.endpoints(vec![url.parse().map_err(|_| "That release has an odd name.")?]).map_err(|e| e.to_string())?;
+    }
+    let updater = builder
         .timeout(std::time::Duration::from_secs(120))
         .on_before_exit(move || {
             if let Ok(running) = serde_json::to_vec(&stopping.running_servers()) {
@@ -59,7 +64,7 @@ async fn update(app: &tauri::AppHandle, core: &Arc<App>) {
         return;
     }
     // Offline, or no release yet: carry on with what is installed.
-    if let Err(e) = install_latest(app, core).await {
+    if let Err(e) = install_latest(app, core, None).await {
         eprintln!("The update could not be installed: {e}");
     }
     let _ = app.emit("progress", "Done");
@@ -68,7 +73,7 @@ async fn update(app: &tauri::AppHandle, core: &Arc<App>) {
 
 /// The button on the Updates page: updates now, whatever the automatic setting says.
 #[tauri::command]
-async fn update_dock5(app: tauri::AppHandle, core: State<'_, Arc<App>>) -> Result<(), String> {
+async fn update_dock5(app: tauri::AppHandle, core: State<'_, Arc<App>>, prerelease: bool) -> Result<(), String> {
     if cfg!(debug_assertions) {
         return Err("This is a development build, which does not update itself.".into());
     }
@@ -78,7 +83,18 @@ async fn update_dock5(app: tauri::AppHandle, core: State<'_, Arc<App>>) -> Resul
     if UPDATING.swap(true, Ordering::SeqCst) {
         return Err("An update is already under way.".into());
     }
-    let result = install_latest(&app, core.inner()).await;
+    let result = match prerelease {
+        false => install_latest(&app, core.inner(), None).await,
+        // Looked up here, so the window cannot choose what is downloaded.
+        true => {
+            let asking = core.inner().clone();
+            match tauri::async_runtime::spawn_blocking(move || asking.prerelease_tag()).await.map_err(|e| e.to_string()) {
+                Ok(Some(tag)) => install_latest(&app, core.inner(), Some(tag)).await,
+                Ok(None) => Ok(()),
+                Err(e) => Err(e),
+            }
+        }
+    };
     let _ = app.emit("progress", "Done");
     UPDATING.store(false, Ordering::SeqCst);
     result.map_err(|e| format!("The update could not be installed: {e}"))

@@ -64,6 +64,9 @@ fn parse_release(release: &Value) -> Option<(String, String, String)> {
     Some((version, url.to_string(), digest.to_string()))
 }
 
+/// The file that tells the update script a pre-release is wanted.
+const PRE_FLAG: &str = "update_prerelease";
+
 /// Where the installer records the panel's own version and how to update it.
 const INSTALL: &str = "/opt/dock5";
 
@@ -73,8 +76,12 @@ pub struct Own {
     /// The newest published release.
     latest: Option<String>,
     newer: bool,
+    /// A pre-release ahead of both this copy and the last release, if there is one.
+    pre: Option<String>,
     /// Whether this install can update itself.
     can_update: bool,
+    /// Whether the installed update script knows about pre-releases.
+    can_prerelease: bool,
     /// The end of the last update's output.
     log: String,
 }
@@ -91,6 +98,25 @@ fn is_newer(release: &str, current: &str) -> bool {
     matches!((numbers(release), numbers(current)), (Some(r), Some(c)) if r > c)
 }
 
+/// The tag of the newest pre-release ahead of `above` that carries an update file.
+fn newest_pre(releases: &Value, above: &[&str]) -> Option<String> {
+    releases
+        .as_array()?
+        .iter()
+        .filter(|r| r["prerelease"] == true && r["draft"] != true)
+        .filter(|r| r["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == "latest.json")))
+        .filter_map(|r| r["tag_name"].as_str())
+        .filter(|tag| above.iter().all(|v| is_newer(tag, v)))
+        .max_by_key(|tag| numbers(tag))
+        .map(str::to_string)
+}
+
+fn pre_release(latest: Option<&str>) -> Option<String> {
+    let releases = setup::get_json("https://api.github.com/repos/TenTypeeek/Dock5/releases?per_page=20").ok()?;
+    let current = env!("CARGO_PKG_VERSION");
+    newest_pre(&releases, &[current, latest.unwrap_or(current)])
+}
+
 pub fn dock5() -> Own {
     let latest = setup::get_json("https://api.github.com/repos/TenTypeeek/Dock5/releases/latest")
         .ok()
@@ -99,11 +125,14 @@ pub fn dock5() -> Own {
     let mut tail: Vec<&str> = log.lines().rev().take(15).collect();
     tail.reverse();
     let version = env!("CARGO_PKG_VERSION");
+    let script = Path::new(INSTALL).join("update.sh");
     Own {
         version,
         newer: latest.as_deref().is_some_and(|l| is_newer(l, version)),
+        pre: pre_release(latest.as_deref()),
         latest,
-        can_update: cfg!(unix) && Path::new(INSTALL).join("update.sh").is_file(),
+        can_update: cfg!(unix) && script.is_file(),
+        can_prerelease: cfg!(unix) && fs::read_to_string(&script).is_ok_and(|t| t.contains(PRE_FLAG)),
         log: tail.join("\n"),
     }
 }
@@ -111,6 +140,11 @@ pub fn dock5() -> Own {
 impl App {
     pub fn auto_update(&self) -> bool {
         self.store.get().auto_update
+    }
+
+    /// The tag of a pre-release that could be installed.
+    pub fn prerelease_tag(&self) -> Option<String> {
+        dock5().pre
     }
 
     /// A download or setup is under way.
@@ -142,7 +176,7 @@ impl App {
             return;
         }
         alerts::send(self, format!("Updating Dock5 to {latest}. Servers stop for a few minutes."));
-        if let Err(e) = request_update(self) {
+        if let Err(e) = request_update(self, false) {
             alerts::send(self, format!("The update could not start: {e}"));
         }
     }
@@ -150,9 +184,17 @@ impl App {
 
 /// Asks the installer's root service to update. Nothing written here is read as a
 /// command: the file only says that an update is wanted.
-pub fn request_update(app: &App) -> R<()> {
-    if !dock5().can_update {
-        return Err("This install cannot update itself. Run the install command again.".into());
+pub fn request_update(app: &App, prerelease: bool) -> R<()> {
+    let own = dock5();
+    if !own.can_update || (prerelease && !own.can_prerelease) {
+        return Err("This install cannot do that by itself. Run the install command again.".into());
+    }
+    // Only whether the file is there is read, so it cannot say anything else.
+    let flag = app.store.dir.join(PRE_FLAG);
+    if prerelease {
+        fs::write(&flag, "").map_err(err)?;
+    } else if flag.exists() {
+        fs::remove_file(&flag).map_err(err)?;
     }
     fs::write(app.store.dir.join("update_requested"), format!("{:?}\n", std::time::SystemTime::now())).map_err(err)
 }
@@ -314,5 +356,20 @@ mod tests {
         assert_eq!(fs::read_to_string(installed.join("web/page.html")).unwrap(), "9.0.0");
         assert_eq!(version_of(&installed.with_extension("old")).as_deref(), Some("8.0.0"));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn offers_only_a_newer_pre_release_with_an_update_file() {
+        let release = |tag: &str, pre: bool, file: &str| serde_json::json!({ "tag_name": tag, "prerelease": pre, "draft": false, "assets": [{ "name": file }] });
+        let all = serde_json::json!([
+            release("v1.2.1", true, "latest.json"),
+            release("v1.3.0", true, "latest.json"),
+            release("v1.9.0", true, "notes.txt"),
+            release("v2.0.0", false, "latest.json"),
+            release("Pre-release", true, "latest.json"),
+            release("1.1.1", true, "latest.json"),
+        ]);
+        assert_eq!(newest_pre(&all, &["1.2.0"]), Some("v1.3.0".into()));
+        assert_eq!(newest_pre(&all, &["1.2.0", "1.3.0"]), None);
     }
 }
