@@ -1,7 +1,7 @@
 // Updating FXServer and txAdmin.
 import { useState } from 'react';
 import { ArrowUpCircle, RefreshCw } from 'lucide-react';
-import { invoke, web } from '../api.js';
+import { invoke, updateDesktop, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import Select from '../Select.jsx';
 import { Button, Card, Chip, Page } from '../ui.jsx';
@@ -61,7 +61,7 @@ export default function Updates() {
   );
 }
 
-/** Dock5 itself. On a VPS the owner can update from here; the desktop app has a new installer. */
+/** Dock5 itself, updated whenever its owner likes. */
 function Dock5() {
   const { call, ask, toast, me } = useApp();
   const info = useLoad(() => invoke('dock5_info'), []);
@@ -69,17 +69,32 @@ function Dock5() {
   const d = info.data;
   if (!d) return null;
 
+  const updateApp = async () => {
+    if (!(await ask(`Update Dock5 to ${d.latest} now? It closes, installs and opens again. Running servers stop, so players are disconnected, and are then started again.`, { confirm: 'Update Dock5' }))) return;
+    try {
+      // Coming back at all means nothing was installed.
+      await updateDesktop();
+      toast('There is nothing newer to install yet.');
+    } catch (e) {
+      toast(e, true);
+    }
+  };
+
   const update = async () => {
     if (!(await ask('Update Dock5 to the latest version? It restarts, and your servers stop for a few minutes. The ones running now are started again.', { confirm: 'Update Dock5' }))) return;
     if (await call('system_update')) { setStarted(true); toast('Updating. This page reconnects when Dock5 is back.'); }
   };
 
   return (
-    <Card title="Dock5" action={d.latest && !d.newer && <Chip tone="good">Up to date</Chip>}>
+    <Card title="Dock5" action={<>
+      {d.latest && !d.newer && <Chip tone="good">Up to date</Chip>}
+      <Button variant="ghost" icon={RefreshCw} busyLabel="Checking" doneLabel="Checked" onClick={info.reload}>Check for updates</Button>
+    </>}>
       <p className="versions"><span><small>Version</small><b>{d.version}</b></span>
         {d.latest && <span><small>Latest release</small><b>{d.latest}</b></span>}</p>
       <p className="dim small">Dock5 installs new releases by itself when nothing is happening. The owner can turn that off under Dock5 settings.</p>
-      {!web ? null
+      {!d.latest && <p className="warning">The latest release could not be looked up. Check your connection.</p>}
+      {!web ? <div><Button variant="solid" icon={ArrowUpCircle} busyLabel="Updating" disabled={!d.newer} onClick={updateApp}>{d.newer ? `Update to ${d.latest}` : 'Update Dock5'}</Button></div>
         : !d.can_update ? <p className="dim small">Run the install command once more on the server, and updating from here becomes available.</p>
           : me?.user?.owner ? <div><Button variant="solid" icon={ArrowUpCircle} busyLabel="Starting" disabled={started || !d.newer} onClick={update}>{started ? 'Updating…' : d.newer ? `Update to ${d.latest}` : 'Update Dock5'}</Button></div>
             : <p className="dim small">Only the owner can update Dock5.</p>}

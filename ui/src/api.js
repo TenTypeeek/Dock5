@@ -45,6 +45,9 @@ export const invoke = web
   ? (cmd, args = {}) => request(`/api/${cmd}`, args)
   : (cmd, args = {}) => tauri.core.invoke('rpc', { cmd, args });
 
+/** The desktop app updates itself; the web panel asks its server to, through `system_update`. */
+export const updateDesktop = () => tauri.core.invoke('update_dock5');
+
 const listeners = { log: new Set(), progress: new Set() };
 let started = false;
 

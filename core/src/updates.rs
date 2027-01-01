@@ -113,6 +113,11 @@ impl App {
         self.store.get().auto_update
     }
 
+    /// A download or setup is under way.
+    pub fn busy(&self) -> bool {
+        self.job.try_lock().is_err()
+    }
+
     /// No game server running and no download or setup under way.
     pub fn idle_for_desktop_update(&self) -> bool {
         self.job.try_lock().is_ok() && self.running_servers().is_empty()

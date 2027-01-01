@@ -2,6 +2,7 @@
 
 use dock5_core::App;
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{Emitter, Manager, RunEvent, State};
 use tauri_plugin_updater::UpdaterExt;
@@ -22,23 +23,65 @@ async fn rpc(app: State<'_, Arc<App>>, cmd: String, args: Value) -> Result<Value
 
 const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
+/// Servers that were running when an update closed Dock5, to be started again.
+const RESUME: &str = "resume.json";
+
+/// Held while an update is under way, so the button and the timer never both run one.
+static UPDATING: AtomicBool = AtomicBool::new(false);
+
 /// Installs a newer release if there is one. Only updates signed with Dock5's key
 /// are accepted. The app closes for the installer and opens again afterwards.
+/// Returns only when there was nothing to install, or it could not be done.
+async fn install_latest(app: &tauri::AppHandle, core: &Arc<App>) -> Result<(), String> {
+    let stopping = core.clone();
+    let resume = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join(RESUME);
+    let updater = app
+        .updater_builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .on_before_exit(move || {
+            if let Ok(running) = serde_json::to_vec(&stopping.running_servers()) {
+                let _ = std::fs::write(&resume, running);
+            }
+            stopping.shutdown();
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    let Some(found) = updater.check().await.map_err(|e| e.to_string())? else { return Ok(()) };
+    let _ = app.emit("progress", format!("Downloading Dock5 {}", found.version));
+    found.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    app.restart();
+}
+
+/// The update Dock5 does by itself, unless that is switched off.
 async fn update(app: &tauri::AppHandle, core: &Arc<App>) {
     // A build started by `npm run dev` is left alone.
-    if cfg!(debug_assertions) || !core.auto_update() {
+    if cfg!(debug_assertions) || !core.auto_update() || UPDATING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let stopping = core.clone();
-    let updater = app.updater_builder().timeout(std::time::Duration::from_secs(120)).on_before_exit(move || stopping.shutdown()).build();
-    let Ok(updater) = updater else { return };
     // Offline, or no release yet: carry on with what is installed.
-    let Ok(Some(found)) = updater.check().await else { return };
-    if let Err(e) = found.download_and_install(|_, _| {}, || {}).await {
+    if let Err(e) = install_latest(app, core).await {
         eprintln!("The update could not be installed: {e}");
-        return;
     }
-    app.restart();
+    let _ = app.emit("progress", "Done");
+    UPDATING.store(false, Ordering::SeqCst);
+}
+
+/// The button on the Updates page: updates now, whatever the automatic setting says.
+#[tauri::command]
+async fn update_dock5(app: tauri::AppHandle, core: State<'_, Arc<App>>) -> Result<(), String> {
+    if cfg!(debug_assertions) {
+        return Err("This is a development build, which does not update itself.".into());
+    }
+    if core.busy() {
+        return Err("Wait until the current download or setup has finished.".into());
+    }
+    if UPDATING.swap(true, Ordering::SeqCst) {
+        return Err("An update is already under way.".into());
+    }
+    let result = install_latest(&app, core.inner()).await;
+    let _ = app.emit("progress", "Done");
+    UPDATING.store(false, Ordering::SeqCst);
+    result.map_err(|e| format!("The update could not be installed: {e}"))
 }
 
 fn main() {
@@ -57,6 +100,7 @@ fn main() {
             let emit = Arc::new(move |event: &str, payload: Value| {
                 let _ = window.emit(event, payload);
             });
+            let resume = dir.join(RESUME);
             let core = Arc::new(App::new(dir, emit)?);
             let _ = core.sync_mcp();
             core.watch();
@@ -66,6 +110,11 @@ fn main() {
                 // Updated before any server starts; autostart follows if there is nothing newer.
                 update(&handle, &core).await;
                 core.autostart();
+                // Those an update stopped come back, once.
+                if let Ok(bytes) = std::fs::read(&resume) {
+                    let _ = std::fs::remove_file(&resume);
+                    core.resume(serde_json::from_slice(&bytes).unwrap_or_default());
+                }
                 loop {
                     let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(CHECK_EVERY)).await;
                     // Never while someone is looking at it, or a server is running.
@@ -77,7 +126,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![rpc])
+        .invoke_handler(tauri::generate_handler![rpc, update_dock5])
         .build(tauri::generate_context!())
         .expect("failed to start Dock5");
 
