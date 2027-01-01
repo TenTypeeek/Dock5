@@ -35,6 +35,10 @@ pub struct Server {
     pub autostart: bool,
     /// The Discord status players show while on this server.
     pub presence: Presence,
+    /// Time zone txAdmin runs in, such as Europe/Prague. Empty means the machine's.
+    pub timezone: String,
+    /// Hour of the day to clear the cache, in the machine's time.
+    pub cache_hour: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -95,6 +99,14 @@ pub struct Settings {
     pub db_shared: bool,
     /// Address players connect to. Empty means the detected one.
     pub public_address: String,
+    /// Discord webhook for alerts.
+    pub webhook: String,
+    /// Hours between automatic database backups; 0 turns them off.
+    pub backup_hours: u32,
+    /// Automatic backups kept for each database.
+    pub backup_keep: u32,
+    /// Install newer Dock5 releases when nothing is happening.
+    pub auto_update: bool,
 }
 
 impl Default for Settings {
@@ -115,6 +127,10 @@ impl Default for Settings {
             mcp_port: 4510,
             db_shared: false,
             public_address: String::new(),
+            webhook: String::new(),
+            backup_hours: 0,
+            backup_keep: 7,
+            auto_update: true,
         }
     }
 }

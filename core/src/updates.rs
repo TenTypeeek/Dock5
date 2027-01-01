@@ -3,7 +3,7 @@
 
 use crate::download::{extract, fetch, progress};
 use crate::settings::{Server, Settings};
-use crate::{builds, err, services, setup, App, R};
+use crate::{alerts, builds, err, services, setup, App, R};
 use serde::Serialize;
 use serde_json::Value;
 use std::fs;
@@ -62,6 +62,94 @@ fn parse_release(release: &Value) -> Option<(String, String, String)> {
     let url = asset["browser_download_url"].as_str().filter(|u| u.starts_with(TXADMIN_DOWNLOAD))?;
     let digest = asset["digest"].as_str()?.strip_prefix("sha256:")?;
     Some((version, url.to_string(), digest.to_string()))
+}
+
+/// Where the installer records the panel's own version and how to update it.
+const INSTALL: &str = "/opt/dock5";
+
+#[derive(Serialize)]
+pub struct Own {
+    version: &'static str,
+    /// The newest published release.
+    latest: Option<String>,
+    newer: bool,
+    /// Whether this install can update itself.
+    can_update: bool,
+    /// The end of the last update's output.
+    log: String,
+}
+
+/// "v1.2.3" as numbers, so versions compare in order. Anything else is no version.
+fn numbers(version: &str) -> Option<[u32; 3]> {
+    let mut parts = version.strip_prefix('v').unwrap_or(version).split('.').map(|p| p.parse().ok());
+    let found = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(found)
+}
+
+/// Only ever forwards: a copy ahead of the last release is left as it is.
+fn is_newer(release: &str, current: &str) -> bool {
+    matches!((numbers(release), numbers(current)), (Some(r), Some(c)) if r > c)
+}
+
+pub fn dock5() -> Own {
+    let latest = setup::get_json("https://api.github.com/repos/TenTypeeek/Dock5/releases/latest")
+        .ok()
+        .and_then(|r| r["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()));
+    let log = fs::read_to_string(Path::new(INSTALL).join("update.log")).unwrap_or_default();
+    let mut tail: Vec<&str> = log.lines().rev().take(15).collect();
+    tail.reverse();
+    let version = env!("CARGO_PKG_VERSION");
+    Own {
+        version,
+        newer: latest.as_deref().is_some_and(|l| is_newer(l, version)),
+        latest,
+        can_update: cfg!(unix) && Path::new(INSTALL).join("update.sh").is_file(),
+        log: tail.join("\n"),
+    }
+}
+
+impl App {
+    pub fn auto_update(&self) -> bool {
+        self.store.get().auto_update
+    }
+
+    /// No game server running and no download or setup under way.
+    pub fn idle_for_desktop_update(&self) -> bool {
+        self.job.try_lock().is_ok() && self.running_servers().is_empty()
+    }
+
+    /// For the web panel's server: asks for an update when a newer release is out and
+    /// nobody is playing. A release is tried once a day, so a broken one cannot loop.
+    pub fn update_if_idle(&self) {
+        if !self.auto_update() || self.job.try_lock().is_err() {
+            return;
+        }
+        let own = dock5();
+        let Some(latest) = own.latest.filter(|_| own.newer && own.can_update) else { return };
+        let players: usize = crate::profile::all(self).iter().map(crate::profile::Profile::players).sum();
+        if players > 0 {
+            return;
+        }
+        let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
+        let attempt = format!("{latest} {day}");
+        let note = self.store.dir.join("update_attempted");
+        if fs::read_to_string(&note).is_ok_and(|n| n == attempt) || fs::write(&note, attempt).is_err() {
+            return;
+        }
+        alerts::send(self, format!("Updating Dock5 to {latest}. Servers stop for a few minutes."));
+        if let Err(e) = request_update(self) {
+            alerts::send(self, format!("The update could not start: {e}"));
+        }
+    }
+}
+
+/// Asks the installer's root service to update. Nothing written here is read as a
+/// command: the file only says that an update is wanted.
+pub fn request_update(app: &App) -> R<()> {
+    if !dock5().can_update {
+        return Err("This install cannot update itself. Run the install command again.".into());
+    }
+    fs::write(app.store.dir.join("update_requested"), format!("{:?}\n", std::time::SystemTime::now())).map_err(err)
 }
 
 pub fn check(app: &App) -> Report {
@@ -195,6 +283,14 @@ mod tests {
         assert_eq!(parse_release(&release(&good, "sha256:ab".into())).unwrap().0, "8.1.3");
         assert!(parse_release(&release(&good, Value::Null)).is_none());
         assert!(parse_release(&release("https://evil.example/monitor.zip", "sha256:ab".into())).is_none());
+    }
+
+    #[test]
+    fn only_a_higher_release_counts_as_newer() {
+        assert!(is_newer("v1.2.0", "1.1.9") && is_newer("1.10.0", "1.9.0"));
+        for (release, current) in [("1.0.0", "1.0.0"), ("v0.9.0", "1.0.0"), ("Pre-release", "1.0.0"), ("v2", "1.0.0")] {
+            assert!(!is_newer(release, current), "{release}");
+        }
     }
 
     #[test]

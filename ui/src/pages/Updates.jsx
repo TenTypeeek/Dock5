@@ -1,7 +1,7 @@
 // Updating FXServer and txAdmin.
 import { useState } from 'react';
 import { ArrowUpCircle, RefreshCw } from 'lucide-react';
-import { invoke } from '../api.js';
+import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import Select from '../Select.jsx';
 import { Button, Card, Chip, Page } from '../ui.jsx';
@@ -38,6 +38,7 @@ export default function Updates() {
 
   return (
     <Page title="Updates" toolbar={<><span className="grow" /><Button icon={RefreshCw} onClick={report.reload}>Check again</Button></>}>
+      <Dock5 />
       {report.error && <p className="warning">{report.error}</p>}
       {data?.problems.map((p) => <p className="warning" key={p}>{p}</p>)}
       <div className="split-row even">
@@ -57,5 +58,32 @@ export default function Updates() {
         </Card>
       </div>
     </Page>
+  );
+}
+
+/** Dock5 itself. On a VPS the owner can update from here; the desktop app has a new installer. */
+function Dock5() {
+  const { call, ask, toast, me } = useApp();
+  const info = useLoad(() => invoke('dock5_info'), []);
+  const [started, setStarted] = useState(false);
+  const d = info.data;
+  if (!d) return null;
+
+  const update = async () => {
+    if (!(await ask('Update Dock5 to the latest version? It restarts, and your servers stop for a few minutes. The ones running now are started again.', { confirm: 'Update Dock5' }))) return;
+    if (await call('system_update')) { setStarted(true); toast('Updating. This page reconnects when Dock5 is back.'); }
+  };
+
+  return (
+    <Card title="Dock5" action={d.latest && !d.newer && <Chip tone="good">Up to date</Chip>}>
+      <p className="versions"><span><small>Version</small><b>{d.version}</b></span>
+        {d.latest && <span><small>Latest release</small><b>{d.latest}</b></span>}</p>
+      <p className="dim small">Dock5 installs new releases by itself when nothing is happening. The owner can turn that off under Dock5 settings.</p>
+      {!web ? null
+        : !d.can_update ? <p className="dim small">Run the install command once more on the server, and updating from here becomes available.</p>
+          : me?.user?.owner ? <div><Button variant="solid" icon={ArrowUpCircle} busyLabel="Starting" disabled={started || !d.newer} onClick={update}>{started ? 'Updating…' : d.newer ? `Update to ${d.latest}` : 'Update Dock5'}</Button></div>
+            : <p className="dim small">Only the owner can update Dock5.</p>}
+      {web && d.log && <details><summary>Last update</summary><pre className="update-log">{d.log}</pre></details>}
+    </Card>
   );
 }

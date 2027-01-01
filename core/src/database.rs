@@ -237,12 +237,17 @@ pub fn db_backup(store: &Store, db: String) -> R<String> {
     backup(&store.get().active_db(), &store.dir, db)
 }
 
+/// A database name as it appears in backup file names.
+pub fn file_name_of(db: &str) -> String {
+    db.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect()
+}
+
 pub fn backup(s: &Settings, data: &Path, db: String) -> R<String> {
     let dump = tool(&s.mariadb_bin, &["mariadb-dump", "mysqldump"])?;
     let dir = data.join("backups");
     std::fs::create_dir_all(&dir).map_err(err)?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_secs();
-    let safe: String = db.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+    let safe = file_name_of(&db);
     let file = dir.join(format!("{safe}-{stamp}.sql"));
     let out = hidden(dump)
         .args(["--no-defaults", "--protocol=tcp", "--host=127.0.0.1", "--user=root", "--single-transaction", "--routines"])

@@ -35,6 +35,8 @@ To build it yourself (Node, Rust and the Visual Studio C++ build tools): `npm in
 | **Files** | File manager and editor, card or details view, WinSCP, and SFTP users limited to the folders you tick. |
 | **Accounts** | Web panel only. An owner, the users they add, and passkeys. |
 | **Updates** | Move to a newer FXServer build, or update txAdmin on its own from its official releases. Running servers are restarted. |
+| **Backups** | Database backups on a schedule, with restore. |
+| **Alerts** | A Discord webhook for crashes, a full disk, suspected attacks and failed backups. |
 | **Timeline** | What was changed through Dock5, and when. |
 | **Health** | Players, CPU, RAM, a 0 to 100 load meter and a warning for traffic that looks like a flood. |
 | **AI access** | An MCP endpoint for assistants such as Claude, read-only unless you allow changes. Optional [fivem-mcp](https://github.com/juliantsu/fivem-mcp). |
@@ -81,7 +83,8 @@ A virtual machine needs **Bridged** networking, not NAT, to be reachable from yo
 
 - The first visit asks for the setup key and creates the **owner**.
 - The owner adds users under **Account**. Dock5 makes up their username and password.
-- Added users can do everything except manage accounts. That includes editing server files, so **only add people you trust**.
+- The owner chooses what each user may do, or gives them a preset such as Developer, Manager or Viewer, and can make new presets. Dock5 settings and accounts stay the owner's.
+- Changing files, the config, databases or SFTP users, and AI access, allow running code on the server, so **give those only to people you trust completely**.
 - You stay signed in until you sign out. Changing your password signs your other devices out.
 - Forgot the owner password? Delete `/var/lib/dock5/data/accounts.json`, restart `dock5`, and set up again with the key in `/var/lib/dock5/data/token`.
 
@@ -108,6 +111,18 @@ sudo bash linux/install.sh
 - If something already listens on the database port, Dock5 connects to it and will not stop it.
 - Data lives in `%LOCALAPPDATA%\dev.dock5.app`. The database password is stored there in plain text.
 - New servers live in `servers` next to the program.
+
+## Updates
+
+Dock5 installs new releases by itself when nothing is happening; turn that off under **Dock5 settings**. The Windows app only accepts updates signed with the project's key. A VPS installs what the latest GitHub release tag points at.
+
+To publish a release:
+
+1. `npm run release -- 1.2.0`
+2. Commit and push.
+3. On GitHub, publish a release tagged `v1.2.0` and attach the three files from `release/1.2.0`.
+
+The signing key is `~/.tauri/dock5.key`. Keep it private and backed up: without it, installed copies can no longer be updated.
 
 ## Development
 

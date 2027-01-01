@@ -1,6 +1,6 @@
 [package]
 name = "dock5-core"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 
 [dependencies]
@@ -15,4 +15,5 @@ russh-sftp = "4"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "fs", "sync", "macros"] }
 getrandom = "0.3"
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tiny_http = "0.12"

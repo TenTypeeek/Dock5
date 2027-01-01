@@ -1,5 +1,6 @@
 //! Dock5 as a web panel. Listens on localhost; HTTPS in front of it opens it to others.
 
+mod access;
 mod auth;
 
 use auth::{Auth, Cookie, Origin};
@@ -18,11 +19,12 @@ const BODY_LIMIT: u64 = 64 * 1024 * 1024; // uploads arrive as base64
 const AUTH_LIMIT: u64 = 256 * 1024;
 
 // The built interface; `npm run ui` regenerates it.
-const FILES: [(&str, &str, &[u8]); 4] = [
+const FILES: [(&str, &str, &[u8]); 5] = [
     ("/", "text/html; charset=utf-8", include_bytes!("../../ui/dist/index.html")),
     ("/app.js", "text/javascript", include_bytes!("../../ui/dist/app.js")),
     ("/app.css", "text/css", include_bytes!("../../ui/dist/app.css")),
     ("/fonts/AlloVariable.woff2", "font/woff2", include_bytes!("../../ui/dist/fonts/AlloVariable.woff2")),
+    ("/fonts/InterVariable.woff2", "font/woff2", include_bytes!("../../ui/dist/fonts/InterVariable.woff2")),
 ];
 
 /// Recent live events, numbered so each browser can ask for what it has not seen.
@@ -186,20 +188,37 @@ fn handle(mut request: Request, panel: &Panel) {
     }
 
     let cmd = api.unwrap_or_default();
-    if panel.auth.user(&cookie).is_none() {
+    let Some(user) = panel.auth.user(&cookie) else {
         return reply(request, 401, json!({ "error": "Sign in first." }));
-    }
+    };
+    let (owner, permissions) = panel.auth.rights(&user);
     if cmd == "events" {
         let since = query.strip_prefix("since=").and_then(|v| v.parse().ok()).unwrap_or(-1);
-        let found = panel.events.lock().unwrap().since(since);
+        let mut found = panel.events.lock().unwrap().since(since);
+        // Live console output is only for those who may read the console.
+        if !access::allows(owner, &permissions, &access::need("logs", &Value::Null)) {
+            if let Some(list) = found["events"].as_array_mut() {
+                list.retain(|e| e["event"] != "log");
+            }
+        }
         return reply(request, 200, found);
     }
     if request.method() != &Method::Post {
         return reply(request, 405, json!({ "error": "Use POST." }));
     }
-    let Some(args) = read_json(&mut request, BODY_LIMIT) else {
+    let Some(mut args) = read_json(&mut request, BODY_LIMIT) else {
         return reply(request, 400, json!({ "error": "Request is not valid JSON, or is too large." }));
     };
+    let refused = json!({ "error": "You do not have permission to do that." });
+    if cmd == "save_settings" && !owner {
+        // Only the few settings their permissions cover are taken; the rest stays as it is.
+        match shared_settings(&panel.app, &args, &permissions) {
+            Some(merged) => args = merged,
+            None => return reply(request, 403, refused),
+        }
+    } else if !access::allows(owner, &permissions, &access::need(cmd, &args)) {
+        return reply(request, 403, refused);
+    }
     // Each browser tab has its own selected server.
     let chosen = find(&request, "X-Dock5-Server").map(percent_decode);
     let mut result = match &chosen {
@@ -209,10 +228,29 @@ fn handle(mut request: Request, panel: &Panel) {
     if cmd == "save_settings" && result.is_ok() {
         result = panel.app.sync_mcp().map(|()| Value::Null);
     }
+    if let (false, "get_settings", Ok(value)) = (owner, cmd, &mut result) {
+        for secret in access::HIDDEN_SETTINGS {
+            value[secret] = json!("");
+        }
+    }
     match result {
         Ok(value) => reply(request, 200, value),
         Err(error) => reply(request, 400, json!({ "error": error })),
     }
+}
+
+/// The current settings with only the changes this person may make, or None if there are none.
+fn shared_settings(app: &App, args: &Value, permissions: &[String]) -> Option<Value> {
+    let mut current = app.invoke("get_settings", Value::Null).ok()?;
+    let mut changed = false;
+    for (key, permission) in access::SHARED_SETTINGS {
+        let wanted = &args["settings"][key];
+        if !wanted.is_null() && wanted != &current[key] && permissions.iter().any(|p| p == permission) {
+            current[key] = wanted.clone();
+            changed = true;
+        }
+    }
+    changed.then(|| json!({ "settings": current }))
 }
 
 /// Lists the txAdmin ports in a file the installer watches, so HTTPS follows port changes.
@@ -256,6 +294,19 @@ fn main() {
         println!("{error}");
     }
     app.autostart();
+    app.watch();
+    let updating = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(120));
+        updating.update_if_idle();
+        std::thread::sleep(std::time::Duration::from_secs(28 * 60));
+    });
+    // Servers that were running when Dock5 last stopped, for instance for an update.
+    let resume = dir.join("resume.json");
+    if let Some(paths) = std::fs::read(&resume).ok().and_then(|d| serde_json::from_slice::<Vec<String>>(&d).ok()) {
+        let _ = std::fs::remove_file(&resume);
+        app.resume(paths);
+    }
 
     let listen = std::env::var("DOCK5_LISTEN").unwrap_or_else(|_| "127.0.0.1:4500".into());
     let server = Server::http(&listen).unwrap_or_else(|e| panic!("cannot listen on {listen}: {e}"));
@@ -269,6 +320,8 @@ fn main() {
 
     let stopping = app.clone();
     ctrlc::set_handler(move || {
+        let running = serde_json::to_vec(&stopping.running_servers()).unwrap_or_default();
+        let _ = std::fs::write(&resume, running);
         stopping.shutdown();
         std::process::exit(0);
     })
@@ -285,6 +338,12 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_file_is_the_page() {
+        // Any unknown address is answered with it.
+        assert_eq!((FILES[0].0, FILES[0].1), ("/", "text/html; charset=utf-8"));
+    }
 
     #[test]
     fn decodes_server_paths() {

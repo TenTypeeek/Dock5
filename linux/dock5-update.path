@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for a Dock5 update request
+
+[Path]
+PathChanged=/var/lib/dock5/data/update_requested
+
+[Install]
+WantedBy=multi-user.target

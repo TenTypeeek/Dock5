@@ -12,7 +12,7 @@ import { Bone, SkeletonRows } from '../loading.jsx';
 import { Button, Empty, Page } from '../ui.jsx';
 
 export default function Home() {
-  const { server, profiles, profilesReady, status, perf, history, call, ask, toast, reload, go, register, refreshProfiles, helpPorts } = useApp();
+  const { server, profiles, profilesReady, status, perf, history, call, ask, toast, reload, go, register, refreshProfiles, helpPorts, can } = useApp();
   const [setup, setSetup] = useState(null);
   const [feed, setFeed] = useState([]);
   const key = `fx:${server?.path}`;
@@ -68,7 +68,7 @@ export default function Home() {
             <p className="dim">{profile?.hostname ?? `Game port ${server.port} · txAdmin port ${server.txa_port}`}</p>
           </div>
         </div>
-        {unregistered && <Button variant="solid" icon={ShieldCheck} onClick={register}>Register server</Button>}
+        {unregistered && can('control') && <Button variant="solid" icon={ShieldCheck} onClick={register}>Register server</Button>}
       </div>
 
       <div className="bento">
@@ -100,7 +100,7 @@ export default function Home() {
           <code>connect {address}</code>
           <div className="row">
             <Button variant="solid" icon={Copy} doneLabel="Copied" onClick={copy}>Copy</Button>
-            <Button icon={Shuffle} busyLabel="Moving" onClick={rotate}>New ports</Button>
+            {can('server_settings') && <Button icon={Shuffle} busyLabel="Moving" onClick={rotate}>New ports</Button>}
             <Button variant="ghost" icon={CircleHelp} onClick={() => helpPorts()}>Not loading?</Button>
           </div>
         </section>

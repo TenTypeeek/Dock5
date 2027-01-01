@@ -9,6 +9,9 @@ const BYTE_FLOOR: f64 = 12_500_000.0; // 100 Mbit per second
 const HALF_OPEN_FLOOR: u64 = 200;
 /// How far above normal traffic has to be.
 const SPIKE: f64 = 8.0;
+/// A download or normal play sends something back for every few packets. A flood
+/// arrives far faster than the machine answers.
+const UNANSWERED: f64 = 5.0;
 /// Readings in a row before the warning appears, and calm ones before it goes.
 const RAISE_AFTER: u8 = 2;
 const CLEAR_AFTER: u8 = 3;
@@ -17,6 +20,8 @@ const CLEAR_AFTER: u8 = 3;
 pub struct Sample {
     pub packets: f64,
     pub bytes: f64,
+    /// Packets going out per second.
+    pub answered: f64,
     /// TCP connections opened but never completed (Linux only).
     pub half_open: u64,
 }
@@ -37,6 +42,8 @@ pub struct Shield {
 fn suspicious(normal: &Sample, now: &Sample) -> Option<String> {
     if now.half_open >= HALF_OPEN_FLOOR {
         Some(format!("{} half-open connections, which points to a SYN flood", now.half_open))
+    } else if now.packets < now.answered * UNANSWERED {
+        None
     } else if now.packets >= PACKET_FLOOR.max(normal.packets * SPIKE) {
         Some(format!("{:.0} packets a second coming in", now.packets))
     } else if now.bytes >= BYTE_FLOOR.max(normal.bytes * SPIKE) {
@@ -103,6 +110,15 @@ mod tests {
         assert!(shield.read(packets(2_000.0)).is_some());
         assert!(shield.read(packets(2_000.0)).is_some());
         assert_eq!(shield.read(packets(2_000.0)), None);
+    }
+
+    #[test]
+    fn a_big_download_is_not_an_attack() {
+        let mut shield = Shield::default();
+        let download = Sample { packets: 70_000.0, bytes: 100_000_000.0, answered: 30_000.0, half_open: 0 };
+        for _ in 0..10 {
+            assert_eq!(shield.read(download), None);
+        }
     }
 
     #[test]

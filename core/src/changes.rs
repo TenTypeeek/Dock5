@@ -66,6 +66,9 @@ pub fn describe(app: &App, cmd: &str, a: &Value) -> Option<Change> {
         }
         "update_artifacts" => ("server", format!("Updated FXServer to {}", a.get("build").and_then(Value::as_u64).unwrap_or_default())),
         "update_txadmin" => ("server", "Updated txAdmin".into()),
+        "db_restore" => ("database", format!("Restored a backup of {}", text(a, "db"))),
+        "clear_cache" => ("server", "Cleared the cache".into()),
+        "system_update" => ("settings", "Started a Dock5 update".into()),
         "upload_logo" => ("settings", "New server logo".into()),
         "fm_write" => ("files", format!("Edited {}", text(a, "path"))),
         "fm_create" => ("files", format!("Created {}", text(a, "path"))),

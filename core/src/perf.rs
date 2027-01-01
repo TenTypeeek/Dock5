@@ -93,6 +93,14 @@ pub fn kill_survivors(found: &[(Pid, u64)]) {
     }
 }
 
+impl Snapshot {
+    /// How full the disk is, and why an attack is suspected, for alerts.
+    pub fn disk_and_attack(&self) -> (u64, Option<String>) {
+        let used = (self.disk_used * 100).checked_div(self.disk_total).unwrap_or(0);
+        (used, self.attack.as_ref().map(|a| a.reason.clone()))
+    }
+}
+
 pub fn snapshot(app: &App) -> Snapshot {
     let mut m = app.monitor.lock().unwrap();
     let elapsed = m.read_at.elapsed().as_secs_f64();
@@ -115,12 +123,19 @@ pub fn snapshot(app: &App) -> Snapshot {
         .filter(|(name, _)| name.as_str() != "lo" && !name.starts_with("Loopback"))
         .map(|(_, n)| n.packets_received())
         .sum();
+    let answered: u64 = m
+        .networks
+        .iter()
+        .filter(|(name, _)| name.as_str() != "lo" && !name.starts_with("Loopback"))
+        .map(|(_, n)| n.packets_transmitted())
+        .sum();
     // Readings very close together (two open windows) are too short to judge, and
     // Dock5's own downloads must not count as an attack.
     if elapsed >= 2.0 && app.job.try_lock().is_ok() {
         let sample = shield::Sample {
             packets: packets as f64 / seconds,
             bytes: received as f64 / seconds,
+            answered: answered as f64 / seconds,
             half_open: shield::half_open(),
         };
         m.attack = m.shield.read(sample);

@@ -61,6 +61,12 @@ impl Services {
         }
     }
 
+    /// Ended by itself: still listed, as only a deliberate stop removes it.
+    pub fn exited(&self, name: &str) -> bool {
+        let mut procs = self.procs.lock().unwrap();
+        procs.get_mut(name).is_some_and(|p| !matches!(p.child.try_wait(), Ok(None)))
+    }
+
     fn spawn(&self, emit: &Emit, name: &str, mut cmd: Command) -> R<()> {
         let mut child = cmd
             .stdin(Stdio::piped())
@@ -328,6 +334,9 @@ fn txadmin_env(s: &Settings, server: &Server) -> Vec<(&'static str, String)> {
         ("TXHOST_DEFAULT_DBPASS", s.db_password.clone()),
         ("TXHOST_DEFAULT_DBNAME", server.db.clone()),
     ];
+    if !server.timezone.is_empty() {
+        env.push(("TZ", server.timezone.clone()));
+    }
     if server.max_slots > 0 {
         env.push(("TXHOST_MAX_SLOTS", server.max_slots.to_string()));
     }

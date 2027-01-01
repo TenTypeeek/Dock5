@@ -7,12 +7,14 @@ import { invoke, web } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import Select from '../Select.jsx';
 import { Combo } from '../pickers.jsx';
+import Slider from '../Slider.jsx';
+import Backups from './Backups.jsx';
 import { size } from '../format.js';
 import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 import { SkeletonCard, SkeletonRows } from '../loading.jsx';
 
 const TABLE_TABS = ['Browse', 'Structure', 'SQL', 'Search', 'Insert', 'Operations'];
-const DATABASE_TABS = ['Structure', 'SQL', 'Export', 'Import'];
+const DATABASE_TABS = ['Structure', 'SQL', 'Export', 'Import', 'Backups'];
 
 const name = (value) => `\`${value.replaceAll('`', '``')}\``;
 const literal = (value) => `'${value.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
@@ -140,7 +142,9 @@ function Manager({ databases, reload, activePort: settings_port }) {
 }
 
 function Browser({ databases, preferred, port, reload }) {
-  const { call, ask } = useApp();
+  const { call, ask, can } = useApp();
+  // Without the right to change, there is only browsing: free-form SQL could do anything.
+  const editor = can('database_edit');
   const names = databases.map((d) => d.name);
   const [chosen, setChosen] = useState(null);
   const db = names.includes(chosen) ? chosen : names.includes(preferred) ? preferred : names[0] ?? '';
@@ -149,20 +153,21 @@ function Browser({ databases, preferred, port, reload }) {
   const [filter, setFilter] = useState('');
   const tables = useLoad(() => (db ? invoke('db_tables', { db }) : Promise.resolve([])), [db]);
 
-  const openDatabase = (next) => { setChosen(next); setTable(''); setTab('Structure'); setFilter(''); };
+  const openDatabase = (next) => { setChosen(next); setTable(''); setTab(editor ? 'Structure' : 'Backups'); setFilter(''); };
   const openTable = (next, to = 'Browse') => { setTable(next); setTab(to); };
   const create = async () => {
     const given = await ask('Name of the new database', { input: '', confirm: 'Create' });
     if (given && (await call('db_create', { name: given }))) { openDatabase(given.trim()); reload(); }
   };
   const shown = (tables.data ?? []).filter((t) => t.toLowerCase().includes(filter.toLowerCase()));
-  const tabs = table ? TABLE_TABS : DATABASE_TABS;
+  const tabs = editor ? (table ? TABLE_TABS : DATABASE_TABS) : table ? ['Browse'] : ['Backups'];
+  const shownTab = tabs.includes(tab) ? tab : tabs[0];
   const props = { db, table, openTable, reload: tables.reload };
 
   return (
     <div className="pma">
       <nav className="pma-tree" aria-label="Databases and tables">
-        <Button icon={Plus} onClick={create}>New database</Button>
+        {editor && <Button icon={Plus} onClick={create}>New database</Button>}
         <label className="pma-filter"><Search size={14} /><input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter tables" aria-label="Filter tables" /></label>
         <ul>
           {names.map((n) => (
@@ -192,18 +197,20 @@ function Browser({ databases, preferred, port, reload }) {
           {table && <li><b>{table}</b></li>}
         </ol>
         <div className="tabs" role="tablist">
-          {tabs.map((t) => <button type="button" role="tab" key={t} aria-selected={t === tab} onClick={() => setTab(t)}>{t}</button>)}
+          <Slider />
+          {tabs.map((t) => <button type="button" role="tab" key={t} aria-selected={t === shownTab} onClick={() => setTab(t)}>{t}</button>)}
         </div>
         {!db ? <Empty icon={DatabaseIcon} text="Create a database to start." />
-          : <div className="pma-body" key={`${db}/${table}/${tab}`}>
-            {tab === 'Browse' && <Browse {...props} />}
-            {tab === 'Structure' && (table ? <Columns {...props} /> : <Tables {...props} />)}
-            {tab === 'SQL' && <Sql {...props} />}
-            {tab === 'Search' && <Find {...props} />}
-            {tab === 'Insert' && <Insert {...props} />}
-            {tab === 'Operations' && <Operations {...props} />}
-            {tab === 'Export' && <Export {...props} />}
-            {tab === 'Import' && <Import {...props} />}
+          : <div className="pma-body" key={`${db}/${table}/${shownTab}`}>
+            {shownTab === 'Browse' && <Browse {...props} />}
+            {shownTab === 'Structure' && (table ? <Columns {...props} /> : <Tables {...props} />)}
+            {shownTab === 'SQL' && <Sql {...props} />}
+            {shownTab === 'Search' && <Find {...props} />}
+            {shownTab === 'Insert' && <Insert {...props} />}
+            {shownTab === 'Operations' && <Operations {...props} />}
+            {shownTab === 'Export' && <Export {...props} />}
+            {shownTab === 'Import' && <Import {...props} />}
+            {shownTab === 'Backups' && <Backups {...props} />}
           </div>}
       </div>
     </div>

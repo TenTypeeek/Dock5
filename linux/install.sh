@@ -97,6 +97,17 @@ fi
 systemctl daemon-reload
 systemctl enable --now dock5
 
+# The update button in the panel. Only for a copy that root owns: root will run it.
+if [[ -d $repo/.git && $(stat -c %u "$repo") == 0 ]]; then
+  printf '%s\n' "$repo" > /etc/dock5/repo
+  git -C "$repo" rev-parse HEAD > /opt/dock5/version
+  chmod 644 /opt/dock5/version
+  install -m 755 "$repo/linux/update.sh" /opt/dock5/update.sh
+  install -m 644 "$repo/linux/dock5-update.path" "$repo/linux/dock5-update.service" /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable --now dock5-update.path
+fi
+
 for _ in $(seq 30); do
   [[ -s /var/lib/dock5/data/token ]] && break
   sleep 1

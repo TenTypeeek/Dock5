@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Info, Loader2, X } from 'lucide-react';
 import { outcomes } from './context.js';
+import Slider from './Slider.jsx';
 
 /**
  * A button that shows how its action is going: working, then done or try again.
@@ -65,6 +66,7 @@ export function Card({ title, note, action, tone = '', className = '', children 
 export function Segmented({ options, value, onChange }) {
   return (
     <div className="segmented" role="tablist">
+      <Slider />
       {options.map((o) => (
         <button type="button" role="tab" key={o.value} aria-selected={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}

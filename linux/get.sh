@@ -13,7 +13,9 @@ main() {
   apt-get update </dev/null
   apt-get install -y git ca-certificates </dev/null
   if [[ -d $src/.git ]]; then
-    git -C "$src" pull --ff-only
+    # An update from the panel leaves the copy on a release tag, so go back to main.
+    git -C "$src" fetch --depth 1 origin main
+    git -C "$src" checkout -q -f -B main FETCH_HEAD
   else
     git clone --depth 1 https://github.com/TenTypeeek/Dock5.git "$src"
   fi

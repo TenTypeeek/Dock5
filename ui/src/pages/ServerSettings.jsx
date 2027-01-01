@@ -8,6 +8,7 @@ import { LogoPicker } from '../ServerLogo.jsx';
 import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
 
 const fields = (s) => ({ name: s.name, build: s.build ?? '', port: s.port, txa_port: s.txa_port, max_slots: s.max_slots ?? 0, autostart: !!s.autostart,
+  timezone: s.timezone ?? '', cache_hour: s.cache_hour ?? -1,
   presence: { off: false, text: '', app_id: '', image: '', button: '', link: '', ...s.presence } });
 
 export default function ServerSettings() {
@@ -27,12 +28,13 @@ function Form({ server }) {
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const number = (v) => Math.max(0, Math.min(65535, Number(v) || 0));
+  const zones = ['', ...(Intl.supportedValuesOf?.('timeZone') ?? ['UTC', 'Europe/London', 'Europe/Prague', 'America/New_York'])];
   const changes = { ...form, port: number(form.port), txa_port: number(form.txa_port), max_slots: number(form.max_slots) };
   const before = fields(server);
   const changed = Object.keys(before).some((k) => JSON.stringify(before[k]) !== JSON.stringify(changes[k]));
   const presenceChanged = JSON.stringify(before.presence) !== JSON.stringify(changes.presence);
   const presence = (key, value) => setForm((f) => ({ ...f, presence: { ...f.presence, [key]: value } }));
-  const needsRestart = ['build', 'port', 'txa_port', 'max_slots'].some((k) => before[k] !== changes[k]);
+  const needsRestart = ['build', 'port', 'txa_port', 'max_slots', 'timezone'].some((k) => before[k] !== changes[k]);
 
   const apply = async () => {
     if (running && needsRestart && !(await ask('This restarts the server, so players are disconnected.', { confirm: 'Save and restart' }))) return;
@@ -92,6 +94,21 @@ function Form({ server }) {
             <label className="field">Picture name in that application<input value={form.presence.image} maxLength={64} onChange={(e) => presence('image', e.target.value)} /></label>
             <p className="dim small">Once you fill anything in, only what you filled in shows. If another resource already sets a status, turn one of them off.</p>
           </>}
+        </Card>
+        <Card title="Time zone">
+          <div className="field">Time zone txAdmin runs in, for its scheduled restarts and logs
+            <Select label="Time zone" value={form.timezone} onChange={(timezone) => setForm((f) => ({ ...f, timezone }))} options={zones.map((z) => ({ value: z, label: z || 'Same as the machine' }))} /></div>
+          <p className="dim small">Restarts a running server when saved.</p>
+        </Card>
+        <Card title="Server cache">
+          <div className="field">Clear it every day at
+            <Select label="Clear the cache at" value={String(form.cache_hour)} onChange={(h) => setForm((f) => ({ ...f, cache_hour: Number(h) }))}
+              options={[{ value: '-1', label: 'Never' }, ...Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, '0')}:00` }))]} /></div>
+          <p className="dim small">Uses the machine’s own clock. A running server is restarted to do it, so players are disconnected.</p>
+          <div><Button busyLabel="Clearing" doneLabel="Cleared" onClick={async () => {
+            if (!(await ask(`Clear the cache of ${server.name} now?${running ? ' It restarts, so players are disconnected.' : ''}`, { confirm: 'Clear cache' }))) return;
+            if (await call('clear_cache')) toast('Cache cleared');
+          }}>Clear now</Button></div>
         </Card>
         <Card title="Limits">
           <div className="field">Most player slots txAdmin may allow

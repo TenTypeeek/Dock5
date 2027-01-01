@@ -1,21 +1,17 @@
 // Your own account, and for the owner, everyone else's.
-import { useEffect, useState } from 'react';
-import { Copy, Fingerprint, KeyRound, LogOut, Save, Trash2, UserPlus } from 'lucide-react';
+import { useState } from 'react';
+import { Fingerprint, LogOut, Save, Trash2 } from 'lucide-react';
 import { auth, passkeyAdd, passkeysHere } from '../auth.js';
 import { outcomes, useApp } from '../context.js';
-import { Modal } from '../pickers.jsx';
-import { Avatar, PictureInput } from '../SignIn.jsx';
-import { Button, Card, Chip, Page } from '../ui.jsx';
+import { PictureInput } from '../SignIn.jsx';
+import People from './People.jsx';
+import { Button, Card, Page } from '../ui.jsx';
 
 export default function Account() {
   const { me, reloadMe, ask, toast } = useApp();
   const owner = !!me?.user?.owner;
-  const [users, setUsers] = useState([]);
-  const [fresh, setFresh] = useState(null);
   const [passwords, setPasswords] = useState({ old: '', password: '' });
 
-  const loadUsers = () => auth('users').then(setUsers, (e) => toast(e, true));
-  useEffect(() => { if (owner) loadUsers(); }, [owner]);
   if (!me?.user) return <Page title="Account" />;
   const user = me.user;
 
@@ -32,10 +28,6 @@ export default function Account() {
       return undefined;
     }
   };
-  const copy = async (text) => {
-    try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Select the text and copy it.', true); }
-  };
-
   return (
     <Page title="Account">
       <div className="split-row even">
@@ -83,43 +75,7 @@ export default function Account() {
         </Card>
       </div>
 
-      {owner && (
-        <Card title="Users" note="They sign in with the name and password Dock5 makes up" action={
-          <Button variant="solid" icon={UserPlus} onClick={async () => {
-            if (!(await ask('Add a user? They can do everything in Dock5 except manage accounts, including changing server files.', { confirm: 'Add user' }))) return;
-            const login = await run(() => auth('user_add'));
-            if (login) { setFresh(login); loadUsers(); }
-          }}>Add user</Button>
-        }>
-          {users.map((u) => (
-            <div className="list-row" key={u.name}>
-              <Avatar user={u} />
-              <div className="grow"><b>{u.name}</b> {u.owner && <Chip>Owner</Chip>}<small>{u.passkeys ? `${u.passkeys} passkey(s)` : 'Password only'}</small></div>
-              {!u.owner && <>
-                <Button variant="ghost" icon={KeyRound} onClick={async () => {
-                  if (!(await ask(`Give ${u.name} a new password? Their old password and passkeys stop working at once.`, { confirm: 'New password' }))) return;
-                  const login = await run(() => auth('user_reset', { name: u.name }));
-                  if (login) { setFresh(login); loadUsers(); }
-                }}>New password</Button>
-                <Button variant="danger" icon={Trash2} aria-label={`Remove ${u.name}`} onClick={async () => {
-                  if (!(await ask(`Remove ${u.name}? They are signed out at once.`, { confirm: 'Remove' }))) return;
-                  await run(() => auth('user_remove', { name: u.name }));
-                  loadUsers();
-                }} />
-              </>}
-            </div>
-          ))}
-        </Card>
-      )}
-
-      {fresh && (
-        <Modal title="Send these to your user" note="The password is not shown again" close={() => setFresh(null)}>
-          {[['Address', location.origin], ['Username', fresh.name], ['Password', fresh.password]].map(([label, value]) => (
-            <div className="credential" key={label}><span className="dim">{label}</span><code>{value}</code>
-              <Button variant="ghost" icon={Copy} aria-label={`Copy ${label}`} onClick={() => copy(value)} /></div>
-          ))}
-        </Modal>
-      )}
+      {owner && <People />}
     </Page>
   );
 }

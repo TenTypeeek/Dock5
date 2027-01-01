@@ -1,12 +1,13 @@
 // The frame around every screen: sidebar, header and the search palette.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, Moon, PanelLeft, Play, Plus,
-  ArrowUpCircle, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
+  ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, PanelLeft, Play, Plus,
+  ArrowUpCircle, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
 } from 'lucide-react';
 import { Activity } from './Activity.jsx';
 import { web } from './api.js';
 import { Avatar } from './SignIn.jsx';
+import Slider from './Slider.jsx';
 import { useApp } from './context.js';
 import { useTxAdmin } from './Guide.jsx';
 import Mark from './Mark.jsx';
@@ -16,15 +17,22 @@ import { Button } from './ui.jsx';
 /** Every place in the app, so the sidebar, header and search agree on the names. */
 export const PLACES = [
   { page: 'home', label: 'Home', icon: House },
-  { page: 'console', label: 'Console', icon: SquareTerminal },
-  { page: 'database', label: 'Database', icon: Database, views: [['browse', 'Browser', Table2], ['manage', 'All databases', Database]] },
-  { page: 'files', label: 'Files', icon: FolderTree, views: [['files', 'File manager', FolderTree], ['access', 'SFTP users', KeyRound]] },
-  { page: 'config', label: 'Config', icon: FileCog },
-  { page: 'server', label: 'Server settings', icon: SlidersHorizontal },
-  { page: 'ai', label: 'AI access', icon: Sparkles },
-  { page: 'history', label: 'Timeline', icon: History },
+  { page: 'console', need: ['console'], label: 'Console', icon: SquareTerminal },
+  { page: 'database', need: ['database_view', 'database_edit'], label: 'Database', icon: Database, views: [['browse', 'Browser', Table2], ['manage', 'All databases', Database]] },
+  { page: 'files', need: ['files_view', 'sftp'], label: 'Files', icon: FolderTree, views: [['files', 'File manager', FolderTree], ['access', 'SFTP users', KeyRound]] },
+  { page: 'config', need: ['config', 'files_view'], label: 'Config', icon: FileCog },
+  { page: 'server', need: ['server_settings'], label: 'Server settings', icon: SlidersHorizontal },
+  { page: 'ai', need: ['ai'], label: 'AI access', icon: Sparkles },
+  { page: 'history', need: ['timeline'], label: 'Timeline', icon: History },
 ];
-const EXTRA = [{ page: 'create', label: 'New server', icon: Plus }, { page: 'updates', label: 'Updates', icon: ArrowUpCircle }, { page: 'settings', label: 'App settings', icon: Settings }, ...(web ? [{ page: 'account', label: 'Account', icon: CircleUser }] : [])];
+const EXTRA = [{ page: 'create', need: ['servers'], label: 'New server', icon: Plus }, { page: 'updates', need: ['updates'], label: 'Updates', icon: ArrowUpCircle }, { page: 'settings', need: ['owner'], label: 'Dock5 settings', icon: Settings }, { page: 'preferences', label: 'App settings', icon: Paintbrush }, ...(web ? [{ page: 'account', label: 'Account', icon: CircleUser }] : [])];
+
+/** The permissions a screen takes; any one of them is enough. */
+export function neededFor(page, view) {
+  if (page === 'files') return view === 'access' ? ['sftp'] : ['files_view'];
+  if (page === 'database' && view === 'manage') return ['database_edit'];
+  return [...PLACES, ...EXTRA].find((p) => p.page === page)?.need ?? [];
+}
 
 export const firstView = (page) => PLACES.find((p) => p.page === page)?.views?.[0][0] ?? '';
 
@@ -72,29 +80,40 @@ function ServerSwitcher({ collapsed, allServers }) {
   );
 }
 
-export function Sidebar({ collapsed, search, allServers, theme, toggleTheme }) {
-  const { route, go, me } = useApp();
-  const [shut, setShut] = useState({});
+export function Sidebar({ collapsed, search, allServers }) {
+  const { route, go, profile, can } = useApp();
+  const allowed = (place) => !place.need || can(...place.need);
+  // Which groups are closed, remembered between visits.
+  const [shut, setShut] = useState(() => JSON.parse(localStorage.getItem('dock5Closed') ?? '{}'));
+  const fold = (page, closed) => setShut((s) => {
+    const next = { ...s, [page]: closed };
+    localStorage.setItem('dock5Closed', JSON.stringify(next));
+    return next;
+  });
 
   const item = ({ page, label, icon: Icon, views }) => {
     const here = route.page === page;
     const expanded = views && !collapsed && !shut[page];
     return (
       <div key={page}>
-        <button type="button" className="nav-item" aria-current={here && !expanded ? 'page' : undefined} aria-expanded={views ? !!expanded : undefined}
-          title={collapsed ? label : undefined} aria-label={label}
-          onClick={() => {
-            if (views && here && !collapsed) setShut((s) => ({ ...s, [page]: !s[page] }));
-            else { setShut((s) => ({ ...s, [page]: false })); go(page); }
-          }}>
-          <Icon size={17} strokeWidth={1.8} /><span className="grow">{label}</span>
-          {views && <ChevronRight size={15} className="turn" />}
-        </button>
-        {expanded && (
+        <div className="nav-row">
+          <button type="button" className="nav-item" aria-current={here && !expanded ? 'page' : undefined} title={collapsed ? label : undefined} aria-label={label}
+            onClick={() => { if (views && shut[page]) fold(page, false); go(page); }}>
+            <Icon size={17} strokeWidth={1.8} /><span className="grow">{label}</span>
+          </button>
+          {views && !collapsed && (
+            <button type="button" className="fold" aria-expanded={!!expanded} aria-label={`${expanded ? 'Hide' : 'Show'} ${label} pages`} onClick={() => fold(page, !shut[page])}>
+              <ChevronRight size={15} className="turn" />
+            </button>
+          )}
+        </div>
+        {views && !collapsed && (
+          <div className={`nav-sub-wrap ${expanded ? 'open' : ''}`} inert={!expanded}>
           <div className="nav-sub">
-            {views.map(([view, name]) => (
+            {views.filter(([view]) => can(...neededFor(page, view))).map(([view, name]) => (
               <button type="button" key={view} className="nav-item" aria-current={here && route.view === view ? 'page' : undefined} onClick={() => go(page, view)}>{name}</button>
             ))}
+          </div>
           </div>
         )}
       </div>
@@ -105,24 +124,19 @@ export function Sidebar({ collapsed, search, allServers, theme, toggleTheme }) {
     <aside className="sidebar">
       <ServerSwitcher collapsed={collapsed} allServers={allServers} />
       <nav>
+        <Slider />
         <button type="button" className="nav-item" title={collapsed ? 'Search' : undefined} aria-label="Search" onClick={search}>
           <Search size={17} strokeWidth={1.8} /><span className="grow">Search</span><kbd>Ctrl K</kbd>
         </button>
-        {PLACES.slice(0, 2).map(item)}
+        {PLACES.slice(0, 2).filter(allowed).map(item)}
         <p className="nav-heading">Manage</p>
-        {PLACES.slice(2).map(item)}
+        {PLACES.slice(2).filter(allowed).map(item)}
       </nav>
       <div className="nav-foot">
-        {EXTRA.filter((e) => e.page !== 'account').map(item)}
-        <button type="button" className="nav-item" title={collapsed ? 'Theme' : undefined} aria-label="Switch theme" onClick={toggleTheme}>
-          {theme === 'dark' ? <Sun size={17} strokeWidth={1.8} /> : <Moon size={17} strokeWidth={1.8} />}
-          <span className="grow">{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+        {EXTRA.filter((e) => e.page !== 'account').filter(allowed).map(item)}
+        <button type="button" className="nav-item" aria-current={route.page === (web ? 'account' : 'preferences') ? 'page' : undefined} aria-label={web ? 'Account' : 'Your profile'} title={collapsed ? profile.display || profile.name : undefined} onClick={() => go(web ? 'account' : 'preferences')}>
+          <Avatar user={{ ...profile, name: profile.display || profile.name }} size={20} /><span className="grow">{profile.display || profile.name}</span>
         </button>
-        {web && (
-          <button type="button" className="nav-item" aria-current={route.page === 'account' ? 'page' : undefined} aria-label="Account" title={collapsed ? 'Account' : undefined} onClick={() => go('account')}>
-            <Avatar user={me?.user} size={20} /><span className="grow">{me?.user?.name ?? 'Account'}</span>
-          </button>
-        )}
       </div>
     </aside>
   );
@@ -130,7 +144,7 @@ export function Sidebar({ collapsed, search, allServers, theme, toggleTheme }) {
 
 /** Where you are, and the controls for the selected server, on every screen. */
 export function Header({ toggleSidebar, notes, clearNotes }) {
-  const { server, status, route, go, call, refreshProfiles } = useApp();
+  const { server, status, route, go, call, refreshProfiles, can } = useApp();
   const openTx = useTxAdmin();
   const place = [...PLACES, ...EXTRA].find((p) => p.page === route.page);
   const view = place?.views?.find(([v]) => v === route.view);
@@ -144,7 +158,7 @@ export function Header({ toggleSidebar, notes, clearNotes }) {
     <header className="topbar">
       <button type="button" className="icon-btn" aria-label="Toggle sidebar" title="Toggle sidebar (Ctrl+B)" onClick={toggleSidebar}><PanelLeft size={17} /></button>
       <ol className="trail">
-        {server && !['create', 'settings', 'account', 'updates'].includes(route.page) && <li><button type="button" onClick={() => go('home')}>{server.name}</button></li>}
+        {server && !['create', 'settings', 'account', 'updates', 'preferences'].includes(route.page) && <li><button type="button" onClick={() => go('home')}>{server.name}</button></li>}
         <li>{view ? <button type="button" onClick={() => go(route.page)}>{place.label}</button> : <b>{place?.label}</b>}</li>
         {view && <li><b>{view[1]}</b></li>}
       </ol>
@@ -153,7 +167,7 @@ export function Header({ toggleSidebar, notes, clearNotes }) {
       {server && (
         <div className="row controls">
           <span className="state"><i className={`live ${running ? 'on' : ''}`} />{running ? 'Running' : 'Stopped'}</span>
-          {running ? <>
+          {!can('control') ? null : running ? <>
             <Button icon={RotateCw} busyLabel="Restarting" onClick={() => run('fx_stop', 'fx_start')}>Restart</Button>
             <Button icon={Square} busyLabel="Stopping" onClick={() => run('fx_stop')}>Stop</Button>
           </> : <Button variant="solid" icon={Play} busyLabel="Starting" onClick={() => run('fx_start')}>Start server</Button>}
@@ -166,7 +180,7 @@ export function Header({ toggleSidebar, notes, clearNotes }) {
 
 /** Ctrl+K: every screen, for every server, one search away. */
 export function Palette({ close, allServers, toggleTheme }) {
-  const { settings, server, status, go, selectServer, call, refreshProfiles } = useApp();
+  const { settings, server, status, go, selectServer, call, refreshProfiles, can } = useApp();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const dialog = useRef(null);
@@ -175,8 +189,9 @@ export function Palette({ close, allServers, toggleTheme }) {
 
   const entries = useMemo(() => {
     const out = [];
-    const screens = PLACES.flatMap((p) => (p.views ? p.views.map(([view, name, icon]) => ({ page: p.page, view, label: `${p.label}: ${name}`, icon })) : [p]));
-    if (server) {
+    const screens = PLACES.flatMap((p) => (p.views ? p.views.map(([view, name, icon]) => ({ page: p.page, view, label: `${p.label}: ${name}`, icon })) : [p]))
+      .filter((p) => { const n = neededFor(p.page, p.view); return !n.length || can(...n); });
+    if (server && can('control')) {
       out.push({ label: status.fxserver.running ? `Stop ${server.name}` : `Start ${server.name}`, icon: status.fxserver.running ? Square : Play,
         run: async () => { await call(status.fxserver.running ? 'fx_stop' : 'fx_start'); refreshProfiles(); } });
     }
@@ -186,11 +201,11 @@ export function Palette({ close, allServers, toggleTheme }) {
       out.push({ label: `Switch to ${other.name}`, icon: LayoutGrid, run: () => selectServer(i) });
       screens.forEach((s) => out.push({ label: `${other.name}: ${s.label}`, icon: s.icon, searchOnly: true, run: async () => { await selectServer(i); go(s.page, s.view); } }));
     });
-    EXTRA.forEach((s) => out.push({ label: s.label, icon: s.icon, run: () => go(s.page) }));
+    EXTRA.filter((s) => !s.need || can(...s.need)).forEach((s) => out.push({ label: s.label, icon: s.icon, run: () => go(s.page) }));
     out.push({ label: 'All servers', icon: LayoutGrid, run: allServers });
     out.push({ label: 'Switch theme', icon: Sun, run: toggleTheme });
     return out;
-  }, [settings, server, status, go, selectServer, call, refreshProfiles, allServers, toggleTheme]);
+  }, [settings, server, status, go, selectServer, call, refreshProfiles, allServers, toggleTheme, can]);
 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const found = entries.filter((e) => (words.length ? words.every((w) => `${e.label} ${e.note ?? ''}`.toLowerCase().includes(w)) : !e.searchOnly));

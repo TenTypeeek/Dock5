@@ -1,13 +1,47 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Dock5",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "dev.dock5.app",
-  "build": { "frontendDist": "../ui/dist", "beforeBuildCommand": "npm run ui", "beforeDevCommand": "npm run ui" },
+  "build": {
+    "frontendDist": "../ui/dist",
+    "beforeBuildCommand": "npm run ui",
+    "beforeDevCommand": "npm run ui"
+  },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Dock5", "width": 1180, "height": 760, "minWidth": 940, "minHeight": 600 }],
-    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+    "windows": [
+      {
+        "title": "Dock5",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 940,
+        "minHeight": 600
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
   },
-  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico", "icons/128x128.png"] }
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/128x128.png"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIwNURBQzY3QjIyN0UyRTEKUldUaDRpZXlaNnhkc0JsNmlvcUtwc0xPRncrS3BnU0lxZTE5Wjl4d0tlWWg1OTgvZHk4TlZqUVEK",
+      "endpoints": [
+        "https://github.com/TenTypeeek/Dock5/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
 }

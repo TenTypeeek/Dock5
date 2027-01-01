@@ -18,6 +18,11 @@ pub struct Changes {
     /// Absent leaves it as it is.
     #[serde(default)]
     presence: Option<Presence>,
+    #[serde(default)]
+    timezone: Option<String>,
+    /// -1 turns it off.
+    #[serde(default)]
+    cache_hour: Option<i8>,
 }
 
 /// server.cfg with its listen addresses moved to `port`.
@@ -63,6 +68,12 @@ pub fn save(app: &App, path: &str, changes: Changes) -> R<bool> {
     if let Some(p) = &changes.presence {
         presence::check(p)?;
     }
+    if changes.timezone.as_ref().is_some_and(|z| z.len() > 40 || !z.chars().all(|c| c.is_ascii_alphanumeric() || "_+-/".contains(c))) {
+        return Err("That is not a time zone name.".into());
+    }
+    if changes.cache_hour.is_some_and(|h| !(-1..24).contains(&h)) {
+        return Err("Choose an hour from 0 to 23.".into());
+    }
     let s = app.store.get();
     let old: Server = s.servers.iter().find(|x| x.path == path).cloned().ok_or("That server is no longer listed.")?;
     // Download before stopping anything, so a failure leaves the server running.
@@ -70,7 +81,7 @@ pub fn save(app: &App, path: &str, changes: Changes) -> R<bool> {
         builds::ensure(app, &changes.build)?;
     }
     let restart = app.services.running(&old.key())
-        && (old.build != changes.build || old.port != changes.port || old.txa_port != changes.txa_port || old.max_slots != changes.max_slots);
+        && (changes.timezone.as_ref().is_some_and(|z| z != &old.timezone) || old.build != changes.build || old.port != changes.port || old.txa_port != changes.txa_port || old.max_slots != changes.max_slots);
     if restart {
         services::stop_key(app, &old.key());
     }
@@ -82,6 +93,12 @@ pub fn save(app: &App, path: &str, changes: Changes) -> R<bool> {
         server.txa_port = changes.txa_port;
         server.max_slots = changes.max_slots;
         server.autostart = changes.autostart;
+        if let Some(zone) = &changes.timezone {
+            server.timezone = zone.clone();
+        }
+        if let Some(hour) = changes.cache_hour {
+            server.cache_hour = u8::try_from(hour).ok();
+        }
         if let Some(p) = &changes.presence {
             server.presence = p.clone();
         }
@@ -122,6 +139,8 @@ pub fn rotate_ports(app: &App) -> R<(u16, u16)> {
         max_slots: server.max_slots,
         autostart: server.autostart,
         presence: None,
+        timezone: None,
+        cache_hour: None,
     };
     save(app, &server.path, changes)?;
     Ok((port, txa_port))

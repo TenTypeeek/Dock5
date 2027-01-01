@@ -9,7 +9,7 @@ import { SkeletonRows } from '../loading.jsx';
 
 export default function Settings() {
   const { settings, linux, call, ask, toast, reload, save, pick } = useApp();
-  const [form, setForm] = useState(() => ({ public_address: settings.public_address, mariadb_bin: settings.mariadb_bin, db_port: settings.db_port, db_password: settings.db_password, fxserver: settings.fxserver }));
+  const [form, setForm] = useState(() => ({ public_address: settings.public_address, mariadb_bin: settings.mariadb_bin, db_port: settings.db_port, db_password: settings.db_password, fxserver: settings.fxserver, webhook: settings.webhook ?? '' }));
   const folders = useLoad(() => invoke('server_folders'), [settings.servers.length]);
   const found = useLoad(() => invoke('address'), []);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -39,10 +39,20 @@ export default function Settings() {
   };
 
   return (
-    <Page title="Settings" toolbar={<><span className="grow" /><Button variant="solid" icon={Save} onClick={async () => {
+    <Page title="Dock5 settings" toolbar={<><span className="grow" /><Button variant="solid" icon={Save} onClick={async () => {
       await save({ ...form, db_port: Number(form.db_port) || 3306 });
       toast('Settings saved');
     }}>Save changes</Button></>}>
+      <Card title="Updates">
+        <label className="choice"><input type="checkbox" checked={settings.auto_update !== false} onChange={(e) => save({ auto_update: e.target.checked })} />
+          <span><b>Update Dock5 automatically</b><small>{linux ? 'Installs new releases when nobody is playing. Servers stop for a few minutes and are started again.' : 'Installs new releases when Dock5 starts, or while no server is running and you are not using it.'}</small></span></label>
+      </Card>
+      <Card title="Discord alerts" note="Server crashes, a nearly full disk, suspected attacks and failed backups">
+        <label className="field">Webhook address (in Discord: channel settings, Integrations, Webhooks)
+          <input type="password" autoComplete="new-password" value={form.webhook} onChange={set('webhook')} placeholder="https://discord.com/api/webhooks/…" /></label>
+        <div><Button disabled={!form.webhook} busyLabel="Sending" doneLabel="Sent" onClick={async () => { if (await call('test_webhook', { url: form.webhook.trim() })) toast('Test message sent. Press Save changes to keep this address.'); }}>Send a test message</Button></div>
+        <p className="dim small">Dock5 has to be running to send them.</p>
+      </Card>
       <Card title="Connecting">
         <label className="field">Public IP or domain of this machine
           <Combo value={form.public_address} onChange={(public_address) => setForm((f) => ({ ...f, public_address }))} placeholder={found.data ? `Detected: ${found.data.detected}` : ''}

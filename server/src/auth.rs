@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use crate::access::PERMISSIONS;
 use std::io::Write;
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -42,10 +43,53 @@ struct Account {
     name: String,
     password: String,
     owner: bool,
+    /// Shown instead of the username.
+    #[serde(default)]
+    display: String,
     #[serde(default)]
     picture: String,
+    /// A preset name; its permissions apply while it exists.
+    #[serde(default)]
+    role: String,
+    /// Own permissions, used when there is no preset. Absent on accounts made
+    /// before permissions existed, which keep everything but the owner's part.
+    #[serde(default)]
+    permissions: Option<Vec<String>>,
     #[serde(default)]
     passkeys: Vec<Passkey>,
+}
+
+/// A named set of permissions the owner can give to people.
+#[derive(Serialize, Deserialize, Clone)]
+struct Role {
+    name: String,
+    permissions: Vec<String>,
+}
+
+fn starting_roles() -> Vec<Role> {
+    let role = |name: &str, list: &[&str]| Role { name: name.into(), permissions: list.iter().map(|p| p.to_string()).collect() };
+    vec![
+        role("Developer", &["control", "console", "files_view", "files_edit", "config", "database_view", "database_edit", "timeline"]),
+        role("Manager", &["control", "console", "server_settings", "database_view", "files_view", "timeline"]),
+        role("Viewer", &["console", "database_view", "files_view", "timeline"]),
+    ]
+}
+
+/// What an account may do now.
+fn effective(account: &Account, roles: &[Role]) -> Vec<String> {
+    if account.owner {
+        return PERMISSIONS.iter().map(|p| p.to_string()).collect();
+    }
+    match roles.iter().find(|r| r.name == account.role) {
+        Some(role) => role.permissions.clone(),
+        None => account.permissions.clone().unwrap_or_else(|| PERMISSIONS.iter().map(|p| p.to_string()).collect()),
+    }
+}
+
+/// Only real permissions, each once.
+fn permission_list(a: &Value) -> Vec<String> {
+    let given: Vec<&str> = a.get("permissions").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    PERMISSIONS.iter().filter(|p| given.contains(p)).map(|p| p.to_string()).collect()
 }
 
 /// One signed-in browser. Only the hash of its cookie is kept, so this file signs nobody in.
@@ -60,6 +104,7 @@ struct State {
     accounts: Vec<Account>,
     /// Oldest first.
     sessions: Vec<Session>,
+    roles: Vec<Role>,
     challenges: HashMap<String, Instant>,
     failures: HashMap<IpAddr, (u32, Instant)>,
 }
@@ -86,6 +131,7 @@ impl Origin {
 pub struct Auth {
     file: PathBuf,
     sessions_file: PathBuf,
+    roles_file: PathBuf,
     /// Needed once, to create the owner.
     setup_key: String,
     state: Mutex<State>,
@@ -229,7 +275,9 @@ impl Auth {
         let sessions_file = file.with_file_name(format!("{}-sessions.json", file.file_stem().unwrap_or_default().to_string_lossy()));
         // Losing this file only means signing in again.
         let sessions = std::fs::read(&sessions_file).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
-        Auth { file, sessions_file, setup_key, state: Mutex::new(State { accounts, sessions, ..State::default() }) }
+        let roles_file = file.with_file_name(format!("{}-roles.json", file.file_stem().unwrap_or_default().to_string_lossy()));
+        let roles = std::fs::read(&roles_file).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_else(starting_roles);
+        Auth { file, sessions_file, roles_file, setup_key, state: Mutex::new(State { accounts, sessions, roles, ..State::default() }) }
     }
 
     fn save(&self, accounts: &[Account]) -> R<()> {
@@ -240,6 +288,16 @@ impl Auth {
     fn retain_sessions(&self, state: &mut State, keep: impl Fn(&Session) -> bool) {
         state.sessions.retain(keep);
         self.save_sessions(state);
+    }
+
+    fn save_roles(&self, roles: &[Role]) -> R<()> {
+        write_private(&self.roles_file, &serde_json::to_vec_pretty(roles).map_err(err)?)
+    }
+
+    /// Whether `name` is the owner, and what they may do.
+    pub fn rights(&self, name: &str) -> (bool, Vec<String>) {
+        let state = self.state.lock().unwrap();
+        state.accounts.iter().find(|x| x.name == name).map_or((false, vec![]), |a| (a.owner, effective(a, &state.roles)))
     }
 
     fn save_sessions(&self, state: &State) {
@@ -293,7 +351,7 @@ impl Auth {
     fn describe(&self, me: Option<&str>, origin: Option<&Origin>) -> Value {
         let state = self.state.lock().unwrap();
         let user = me.and_then(|name| state.accounts.iter().find(|a| a.name == name)).map(|a| {
-            json!({ "name": a.name, "owner": a.owner, "picture": a.picture,
+            json!({ "name": a.name, "display": a.display, "owner": a.owner, "picture": a.picture, "permissions": effective(a, &state.roles),
                 "passkeys": a.passkeys.iter().map(|p| json!({ "id": p.id, "label": p.label })).collect::<Vec<_>>() })
         });
         json!({ "setup": state.accounts.is_empty(), "user": user, "passkeys": origin.is_some() })
@@ -312,7 +370,7 @@ impl Auth {
         }
         let name = check_name(text(a, "name"))?;
         check_password(text(a, "password"))?;
-        let account = Account { name: name.clone(), password: hash_password(text(a, "password"))?, owner: true, picture: check_picture(text(a, "picture"))?, passkeys: vec![] };
+        let account = Account { name: name.clone(), password: hash_password(text(a, "password"))?, owner: true, display: String::new(), picture: check_picture(text(a, "picture"))?, role: String::new(), permissions: None, passkeys: vec![] };
         self.save(std::slice::from_ref(&account))?;
         state.accounts = vec![account];
         // A new owner starts clean, even after the accounts file was deleted to reset.
@@ -400,6 +458,10 @@ impl Auth {
 
     fn own(&self, me: &str, cookie: &str, cmd: &str, a: &Value, origin: Option<&Origin>) -> R<Value> {
         match cmd {
+            "display" => {
+                let display: String = text(a, "display").trim().chars().filter(|c| !c.is_control()).take(32).collect();
+                self.change(me, |x| { x.display = display; Ok(()) })?;
+            }
             "picture" => {
                 let picture = check_picture(text(a, "picture"))?;
                 self.change(me, |x| { x.picture = picture; Ok(()) })?;
@@ -455,7 +517,63 @@ impl Auth {
         match cmd {
             "users" => {
                 let state = self.state.lock().unwrap();
-                Ok(Value::Array(state.accounts.iter().map(|x| json!({ "name": x.name, "owner": x.owner, "picture": x.picture, "passkeys": x.passkeys.len() })).collect()))
+                Ok(Value::Array(state.accounts.iter().map(|x| json!({ "name": x.name, "display": x.display, "owner": x.owner, "picture": x.picture,
+                    "role": state.roles.iter().find(|r| r.name == x.role).map(|r| r.name.clone()).unwrap_or_default(),
+                    "permissions": effective(x, &state.roles), "passkeys": x.passkeys.len() })).collect()))
+            }
+            "user_update" => {
+                let (role, permissions) = (text(a, "role").to_string(), permission_list(a));
+                self.change(name, |x| {
+                    if x.owner {
+                        return Err("The owner can always do everything.".into());
+                    }
+                    x.role = role;
+                    x.permissions = Some(permissions);
+                    Ok(())
+                })?;
+                Ok(Value::Null)
+            }
+            "roles" => Ok(serde_json::to_value(&self.state.lock().unwrap().roles).map_err(err)?),
+            "role_save" | "role_remove" => {
+                let wanted: String = name.trim().chars().filter(|c| !c.is_control()).take(32).collect();
+                let old = text(a, "old");
+                let replaced = if old.is_empty() { wanted.as_str() } else { old };
+                let mut state = self.state.lock().unwrap();
+                let mut roles = state.roles.clone();
+                let mut accounts = state.accounts.clone();
+                if cmd == "role_remove" {
+                    // People keep what the preset gave them.
+                    if let Some(role) = roles.iter().find(|r| r.name == wanted).cloned() {
+                        for x in accounts.iter_mut().filter(|x| x.role == wanted) {
+                            x.role.clear();
+                            x.permissions = Some(role.permissions.clone());
+                        }
+                    }
+                    roles.retain(|r| r.name != wanted);
+                } else {
+                    if wanted.is_empty() || wanted.eq_ignore_ascii_case("owner") {
+                        return Err("Give the preset a name other than Owner.".into());
+                    }
+                    if roles.iter().any(|r| r.name.eq_ignore_ascii_case(&wanted) && r.name != replaced) {
+                        return Err("A preset with that name already exists.".into());
+                    }
+                    let role = Role { name: wanted.clone(), permissions: permission_list(a) };
+                    match roles.iter_mut().find(|r| r.name == replaced) {
+                        Some(found) => *found = role,
+                        None => roles.push(role),
+                    }
+                    if roles.len() > 30 {
+                        return Err("That is too many presets.".into());
+                    }
+                    for x in accounts.iter_mut().filter(|x| !old.is_empty() && x.role == old) {
+                        x.role = wanted.clone();
+                    }
+                }
+                self.save_roles(&roles)?;
+                self.save(&accounts)?;
+                state.roles = roles;
+                state.accounts = accounts;
+                Ok(Value::Null)
             }
             "user_add" | "user_reset" => {
                 let password = words(20)?;
@@ -464,7 +582,8 @@ impl Auth {
                     let new = format!("user-{}", words(5)?.to_lowercase());
                     let mut state = self.state.lock().unwrap();
                     let mut next = state.accounts.clone();
-                    next.push(Account { name: new.clone(), password: hash, owner: false, picture: String::new(), passkeys: vec![] });
+                    // With nothing chosen, a new person can do nothing until given something.
+                    next.push(Account { name: new.clone(), password: hash, owner: false, display: String::new(), picture: String::new(), role: text(a, "role").to_string(), permissions: Some(permission_list(a)), passkeys: vec![] });
                     self.save(&next)?;
                     state.accounts = next;
                     new
@@ -544,7 +663,9 @@ mod tests {
     fn auth(name: &str) -> Auth {
         let file = std::env::temp_dir().join(format!("dock5-auth-{name}-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&file);
-        let _ = std::fs::remove_file(file.with_file_name(format!("{}-sessions.json", file.file_stem().unwrap().to_string_lossy())));
+        for extra in ["sessions", "roles"] {
+            let _ = std::fs::remove_file(file.with_file_name(format!("{}-{extra}.json", file.file_stem().unwrap().to_string_lossy())));
+        }
         Auth::load(file, "the-setup-key".into())
     }
 
@@ -579,6 +700,24 @@ mod tests {
         assert!(call(&auth, "user_remove", json!({ "name": "boss" }), &boss).0.is_err());
         call(&auth, "user_remove", json!({ "name": login["name"] }), &boss).0.unwrap();
         assert!(auth.user(&theirs).is_none());
+    }
+
+    #[test]
+    fn permissions_follow_the_preset_and_only_the_owner_changes_them() {
+        let auth = auth("roles");
+        let boss = owner(&auth);
+        let login = call(&auth, "user_add", json!({ "role": "Viewer" }), &boss).0.unwrap();
+        let name = login["name"].as_str().unwrap().to_string();
+        let theirs = call(&auth, "login", json!({ "name": name, "password": login["password"] }), "").1;
+        assert!(!auth.rights(&name).1.contains(&"files_edit".to_string()));
+        for cmd in ["user_update", "role_save", "roles"] {
+            assert!(call(&auth, cmd, json!({ "name": name, "permissions": ["files_edit"] }), &theirs).0.is_err(), "{cmd}");
+        }
+        call(&auth, "role_save", json!({ "name": "Viewer", "permissions": ["console", "made_up"] }), &boss).0.unwrap();
+        assert_eq!(auth.rights(&name).1, ["console"]);
+        call(&auth, "role_remove", json!({ "name": "Viewer" }), &boss).0.unwrap();
+        assert_eq!(auth.rights(&name).1, ["console"], "removing a preset keeps what it gave");
+        assert!(call(&auth, "role_save", json!({ "name": "owner", "permissions": [] }), &boss).0.is_err());
     }
 
     #[test]

@@ -166,3 +166,10 @@ mod tests {
         assert!(new.contains("# load_server_icon no.png") && !new.contains("old.png"));
     }
 }
+
+impl Profile {
+    /// How many are playing; none if the server is not answering.
+    pub fn players(&self) -> usize {
+        self.players.len()
+    }
+}

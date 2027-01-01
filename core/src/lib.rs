@@ -2,6 +2,8 @@
 
 mod access;
 mod address;
+mod alerts;
+mod backups;
 mod bridge;
 mod builds;
 mod changes;
@@ -26,6 +28,7 @@ mod sftp;
 mod txadmin;
 mod updates;
 mod users;
+mod watch;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -73,6 +76,8 @@ pub struct App {
     pub(crate) job: Mutex<()>,
     /// Held while the change history is read or added to.
     pub(crate) history: Mutex<()>,
+    /// When a failed backup was last reported.
+    pub(crate) backup_alert: Mutex<u64>,
 }
 
 fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> R<T> {
@@ -101,6 +106,7 @@ impl App {
             monitor: Default::default(),
             job: Mutex::new(()),
             history: Mutex::new(()),
+            backup_alert: Mutex::new(0),
         };
         let _ = setup::adopt_txadmin(&app);
         // People with accounts expect to connect without anyone opening the panel first.
@@ -118,7 +124,7 @@ impl App {
             changes::record(self, change);
         }
         // Sent after failures too, so the progress bar never stays behind.
-        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin") {
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "db_restore" | "clear_cache") {
             (self.emit)("progress", Value::String("Done".into()));
         }
         result
@@ -130,7 +136,7 @@ impl App {
         const ANY: &[&str] = &[
             "platform", "get_settings", "save_settings", "overview", "performance", "clean_up", "changes", "servers_dir", "server_folders",
             "address", "fx_builds", "browse", "create_server", "add_server", "delete_server", "server_save", "db_overview", "db_drop",
-            "db_set_shared", "mcp_info", "install_mariadb", "install_fxserver", "updates_check", "update_artifacts", "update_txadmin",
+            "db_set_shared", "mcp_info", "install_mariadb", "install_fxserver", "updates_check", "update_artifacts", "update_txadmin", "test_webhook", "dock5_info", "system_update", "db_backups",
         ];
         // Everything else is refused rather than run on some other server.
         if !ANY.contains(&cmd) && !self.store.get().servers.iter().any(|s| s.path == server) {
@@ -180,6 +186,9 @@ impl App {
                 if !address::valid(&next.public_address) {
                     return Err("Enter just an IP address or domain, without http:// or a port.".into());
                 }
+                if !alerts::valid(&next.webhook) {
+                    return Err("Paste a Discord webhook address, which starts with https://discord.com/api/webhooks/".into());
+                }
                 next.owned = store.get().owned;
                 next.db_shared = store.get().db_shared;
                 store.set(next)?;
@@ -199,6 +208,15 @@ impl App {
             "updates_check" => out(updates::check(self)),
             "update_artifacts" => out(updates::artifacts(self, arg(&a, "build")?)?),
             "update_txadmin" => out(updates::txadmin(self)?),
+            "test_webhook" => out(alerts::post(&arg::<String>(&a, "url")?, "Dock5 can reach this channel.")?),
+            "dock5_info" => out(updates::dock5()),
+            "system_update" => out(updates::request_update(self)?),
+            "db_backups" => out(backups::list(self, &arg::<String>(&a, "db")?)),
+            "db_restore" => out(backups::restore(self, &arg::<String>(&a, "db")?, &arg::<String>(&a, "file")?)?),
+            "clear_cache" => {
+                let server = store.get().server()?.clone();
+                out(watch::clear_cache(self, &server)?)
+            }
             "fx_builds" => out(builds::list(self)?),
             "add_server" => out(setup::add_server(self, arg(&a, "folder")?)?),
             "fm_list" => out(explorer::list(store, &arg::<String>(&a, "path")?)?),
@@ -272,6 +290,23 @@ impl App {
             "delete_server" => out(manage::delete(self, arg(&a, "path")?)?),
             _ => Err(format!("Unknown command '{cmd}'.")),
         }
+    }
+
+    /// The servers running now, so they can be started again after a restart of Dock5.
+    pub fn running_servers(&self) -> Vec<String> {
+        self.store.get().servers.into_iter().filter(|s| self.services.running(&s.key())).map(|s| s.path).collect()
+    }
+
+    /// Starts these servers, if they are still listed.
+    pub fn resume(self: &Arc<Self>, paths: Vec<String>) {
+        let app = self.clone();
+        std::thread::spawn(move || {
+            for server in app.store.get().servers.iter().filter(|s| paths.contains(&s.path)) {
+                if let Err(e) = services::fx_start_for(&app, server) {
+                    eprintln!("Could not start {} again: {e}", server.name);
+                }
+            }
+        });
     }
 
     /// Stops whatever this process started.

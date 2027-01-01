@@ -11,7 +11,8 @@ import { parse, pathFor } from './router.js';
 import Account from './pages/Account.jsx';
 import Config from './pages/Config.jsx';
 import Updates from './pages/Updates.jsx';
-import { Header, Palette, Sidebar, firstView } from './Shell.jsx';
+import Preferences from './pages/Preferences.jsx';
+import { Header, Palette, Sidebar, firstView, neededFor } from './Shell.jsx';
 import Tooltips from './Tooltip.jsx';
 import PortHelp from './PortHelp.jsx';
 import Select from './Select.jsx';
@@ -27,7 +28,7 @@ import Settings from './pages/Settings.jsx';
 import ServerSettings from './pages/ServerSettings.jsx';
 import Timeline from './Activity.jsx';
 
-const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config, updates: Updates };
+const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config, updates: Updates, preferences: Preferences };
 const SAMPLES = 90;
 const REFRESH = 5000;
 
@@ -63,6 +64,9 @@ export default function App() {
   const [portHelp, setPortHelp] = useState(null);
   const [guide, setGuide] = useState(null);
   const [theme, setTheme] = useState(localStorage.getItem('dock5Theme') ?? 'dark');
+  const [font, setFont] = useState(localStorage.getItem('dock5Font') ?? 'allo');
+  // The desktop app has no account, so the name and picture are kept here.
+  const [local, setLocal] = useState(() => JSON.parse(localStorage.getItem('dock5Profile') ?? '{}'));
   const [notes, setNotes] = useState([]);
   const offered = useRef(new Set());
 
@@ -83,7 +87,7 @@ export default function App() {
       toast(e, true);
       return undefined;
     } finally {
-      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server|rotate_ports|server_save|update_)/.test(command)) setPoke((n) => n + 1);
+      if (/^(fx_|db_start|db_stop|create_server|delete_server|add_server|rotate_ports|server_save|update_|clear_cache)/.test(command)) setPoke((n) => n + 1);
     }
   }, [toast]);
 
@@ -169,6 +173,8 @@ export default function App() {
             received: add(h.received, p.received),
           };
         });
+        // The owner may have changed what this person can do.
+        if (web && round % 3 === 0) reloadMe();
         const next = await invoke('overview');
         if (!live) return;
         setProfiles(next);
@@ -189,7 +195,7 @@ export default function App() {
     };
     tick();
     return () => { live = false; clearTimeout(timer); };
-  }, [ready, reload, toast, poke, own]);
+  }, [ready, reload, toast, poke, own, reloadMe]);
 
   const server = settings?.servers[settings.active];
 
@@ -293,15 +299,38 @@ export default function App() {
     if (path !== location.pathname) window.history.pushState(null, '', path);
   }, [routed, route, booting, settings]);
 
+  useEffect(() => {
+    document.documentElement.dataset.font = font;
+    localStorage.setItem('dock5Font', font);
+  }, [font]);
+  const profile = useMemo(() => (web ? me?.user ?? { name: 'You' } : { name: 'You', ...local }), [me, local]);
+  const saveProfile = useCallback(async (change) => {
+    if (web) {
+      if ('picture' in change) await auth('picture', change);
+      if ('display' in change) await auth('display', change);
+      await reloadMe();
+    } else {
+      setLocal((old) => {
+        const next = { ...old, ...change };
+        localStorage.setItem('dock5Profile', JSON.stringify(next));
+        return next;
+      });
+    }
+  }, [reloadMe]);
+
+  // The desktop app is its one user's; on the web panel the owner may do everything.
+  const owner = !web || !!me?.user?.owner;
+  const can = useCallback((...wanted) => owner || wanted.some((w) => (w === 'owner' ? false : me?.user?.permissions?.includes(w))), [owner, me]);
+
   const context = useMemo(() => ({
     settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer,
-    go, route, me, reloadMe,
+    go, route, me, owner, can, reloadMe, profile, saveProfile, font, setFont, theme, setTheme,
     profiles,
     profilesReady,
     refreshProfiles,
     register: () => setGuide('register'),
     helpPorts: (txadmin) => setPortHelp({ txadmin }),
-  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, go, route, me, reloadMe, profiles, profilesReady, refreshProfiles]);
+  }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, go, route, me, owner, can, reloadMe, profile, saveProfile, font, theme, profiles, profilesReady, refreshProfiles]);
 
   if (signIn) {
     return <SignIn done={() => { const done = signIn; setSignIn(null); done(); reloadMe(); }} />;
@@ -310,7 +339,8 @@ export default function App() {
     return <div className="splash" aria-busy="true" aria-label="Starting Dock5"><Mark size="huge" /><i /></div>;
   }
 
-  const Current = PAGES[route.page];
+  const needs = neededFor(route.page, route.view);
+  const Current = needs.length && !can(...needs) ? NoAccess : PAGES[route.page];
   const overlays = <>
     {perf?.attack && (
       <div className="attack" role="alert">
@@ -346,7 +376,7 @@ export default function App() {
   return (
     <AppContext.Provider value={context}>
       <div className={`app ${collapsed ? 'small-side' : ''}`}>
-        <Sidebar collapsed={collapsed} search={() => setSearching(true)} allServers={allServers} theme={theme} toggleTheme={toggleTheme} />
+        <Sidebar collapsed={collapsed} search={() => setSearching(true)} allServers={allServers} />
         <div className="frame">
           <Header toggleSidebar={() => setCollapsed((v) => !v)} notes={notes} clearNotes={() => setNotes([])} />
           <main key={`${route.page}:${route.view}:${server?.path}`}><Current /></main>
@@ -360,6 +390,10 @@ export default function App() {
 }
 
 /** A question, answered by typing (with suggestions) or by choosing from a list. */
+function NoAccess() {
+  return <div className="page"><h1>Not available</h1><p className="dim">Your account does not have access to this page. Ask the owner if you need it.</p></div>;
+}
+
 function Question({ message, input, suggestions, choices, confirm = 'OK', close }) {
   const ref = useRef(null);
   const [value, setValue] = useState(input ?? choices?.[0]?.value);
