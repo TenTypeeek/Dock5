@@ -5,9 +5,9 @@ import { useApp, useLoad } from '../context.js';
 import { Card, Page } from '../ui.jsx';
 
 const STEPS = [
-  ['Dock5 sets up', 'Folder, database, FXServer and txAdmin.'],
+  ['Dock5 sets up', 'Folder, database, FXServer (the server program) and txAdmin (its control panel).'],
   ['You register', 'One click, with the PIN filled in.'],
-  ['txAdmin finishes', 'Enter your license key and pick a framework.'],
+  ['txAdmin finishes', 'Enter your free license key from portal.cfx.re and pick a framework, the base for characters, jobs and money.'],
 ];
 
 export default function NewServer() {
@@ -34,6 +34,7 @@ export default function NewServer() {
         </Card>
         <Card title="What happens next" tone="ink">
           <ol className="timeline">{STEPS.map(([title, text], i) => <li key={title}><b>{i + 1}</b><div><span>{title}</span><small>{text}</small></div></li>)}</ol>
+          <button type="button" className="btn outline" onClick={() => go('learn')}>What do these words mean?</button>
         </Card>
       </div>
     </Page>

@@ -13,7 +13,7 @@ const choose = (list) => list.map(([value, label]) => ({ value, label }));
 
 /** [key, label, kind, extra]. `select` takes its choices, `text` takes suggestions. */
 const GAME = [
-  ['sv_maxclients', 'Player slots', 'text', ['8', '32', '48', '64', '128', '256']],
+  ['sv_maxclients', 'Player slots', 'text', [{ value: '10', note: 'testing custom clothing' }, { value: '32' }, { value: '48', note: 'most without paying' }, { value: '64' }, { value: '128' }]],
   ['sv_enforceGameBuild', 'Game build', 'select', [['', 'Newest the server supports'], ['2189', '2189 Cayo Perico'], ['2372', '2372 Los Santos Tuners'], ['2545', '2545 The Contract'],
     ['2699', '2699 The Criminal Enterprises'], ['2802', '2802 Los Santos Drug Wars'], ['2944', '2944 San Andreas Mercenaries'], ['3095', '3095 The Chop Shop'], ['3258', '3258 Bottom Dollar Bounties'], ['3407', '3407 Agents of Sabotage']]],
   ['onesync', 'OneSync', 'select', [['', 'Not set here'], ['on', 'On'], ['legacy', 'Legacy'], ['off', 'Off']]],
@@ -21,6 +21,18 @@ const GAME = [
   ['sv_pureLevel', 'Modified game files', 'select', [['', 'Not set'], ['0', 'Allowed'], ['1', 'Only audio and graphics mods'], ['2', 'None']]],
   ['sv_endpointprivacy', 'Hide player IP addresses', 'select', [['', 'Not set'], ['true', 'Yes'], ['false', 'No']]],
 ];
+/** What each setting does, in plain words. */
+const HELP = {
+  sv_maxclients: 'How many can play at once. Up to 48 is free, more needs Element Club. With 10 or fewer you can test custom clothing.',
+  sv_enforceGameBuild: 'Which GTA update players load. Newer builds have newer cars and clothes. Your framework may ask for one.',
+  onesync: 'Lets more than 32 players share the world. Leave it on.',
+  sv_scriptHookAllowed: 'Whether players may run single player mods. Keep it blocked, or cheating is easy.',
+  sv_pureLevel: 'How much players may change their own game files.',
+  sv_endpointprivacy: 'Keeps player IP addresses out of public server information.',
+  sv_licenseKey: 'The server does not start without it. Free at portal.cfx.re.',
+  steam_webApiKey: 'Only needed if your server identifies players by Steam.',
+  mysql_connection_string: 'Tells scripts where the database is. Leave it as txAdmin wrote it.',
+};
 const SECRETS = [
   ['sv_licenseKey', 'License key from portal.cfx.re'],
   ['steam_webApiKey', 'Steam web API key (optional)'],
@@ -33,7 +45,7 @@ export default function Config() {
   return <Editor key={server.path} />;
 }
 
-function Secret({ label, value, onChange }) {
+function Secret({ label, help, value, onChange }) {
   const [shown, setShown] = useState(false);
   return (
     <label className="field">{label}
@@ -41,6 +53,7 @@ function Secret({ label, value, onChange }) {
         <input className="grow" type={shown ? 'text' : 'password'} autoComplete="new-password" value={value} onChange={(e) => onChange(e.target.value)} />
         <button type="button" className="icon-btn" aria-label={shown ? `Hide ${label}` : `Show ${label}`} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={15} /> : <Eye size={15} />}</button>
       </span>
+      <small>{help}</small>
     </label>
   );
 }
@@ -92,11 +105,12 @@ function Editor() {
     if (kind === 'select') {
       const options = choose(extra);
       if (value && !extra.some(([v]) => v === value)) options.push({ value, label: value });
-      return <div className="field" key={key}>{label}<Select label={label} value={value} onChange={(v) => set(key, v)} options={options} /></div>;
+      return <div className="field" key={key}>{label}<Select label={label} value={value} onChange={(v) => set(key, v)} options={options} /><small>{HELP[key]}</small></div>;
     }
     return (
       <label className="field" key={key}>{label}
         {extra ? <Combo value={value} onChange={(v) => set(key, v)} suggestions={extra} /> : <input value={value} onChange={(e) => set(key, e.target.value)} />}
+        <small>{HELP[key]}</small>
       </label>
     );
   };
@@ -128,7 +142,7 @@ function Editor() {
         <div className="stack">
           <Card title="Game">{GAME.map(field)}</Card>
           <Card title="Keys and database" note="Keep these private">
-            {SECRETS.map(([key, label]) => <Secret key={key} label={label} value={cfg.values[key] ?? ''} onChange={(v) => set(key, v)} />)}
+            {SECRETS.map(([key, label]) => <Secret key={key} label={label} help={HELP[key]} value={cfg.values[key] ?? ''} onChange={(v) => set(key, v)} />)}
             <p className="dim small">Port {server.port} is set under Server settings.</p>
           </Card>
         </div>

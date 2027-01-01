@@ -49,6 +49,8 @@ pub fn need(cmd: &str, args: &Value) -> Need {
         "create_server" | "delete_server" => Any(&["servers"]),
         "sftp_info" | "sftp_add" | "sftp_reset" | "sftp_remove" | "sftp_login" | "winscp_open" => Any(&["sftp"]),
         "update_artifacts" | "update_txadmin" => Any(&["updates"]),
+        // The Store page writes a resource and server.cfg, like the Config page.
+        "tebex_state" | "tebex_secret" | "tebex_save" => Any(&["config"]),
         "mcp_info" | "fivem_mcp_state" | "fivem_mcp_install" | "known_players" => Any(&["ai"]),
         _ => Owner,
     }

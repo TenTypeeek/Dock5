@@ -26,9 +26,11 @@ import Files from './pages/Files.jsx';
 import NewServer from './pages/NewServer.jsx';
 import Settings from './pages/Settings.jsx';
 import ServerSettings from './pages/ServerSettings.jsx';
+import Learn from './pages/Learn.jsx';
+import Store from './pages/Store.jsx';
 import Timeline from './Activity.jsx';
 
-const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config, updates: Updates, preferences: Preferences };
+const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config, updates: Updates, preferences: Preferences, store: Store, learn: Learn };
 const SAMPLES = 90;
 const REFRESH = 5000;
 
@@ -329,6 +331,8 @@ export default function App() {
     profilesReady,
     refreshProfiles,
     register: () => setGuide('register'),
+    // Leaves the server list too, which the welcome guide is shown over.
+    learn: () => { go('learn'); setBooting(false); },
     helpPorts: (txadmin) => setPortHelp({ txadmin }),
   }), [settings, server, status, perf, history, linux, call, ask, toast, reload, save, pick, createServer, selectServer, go, route, me, owner, can, reloadMe, profile, saveProfile, font, theme, profiles, profilesReady, refreshProfiles]);
 

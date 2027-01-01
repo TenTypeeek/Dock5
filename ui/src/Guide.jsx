@@ -34,6 +34,7 @@ export default function Guide({ step, setStep }) {
 }
 
 function Welcome({ next, skip }) {
+  const { learn } = useApp();
   const features = [
     [Server, 'One name is enough', 'Dock5 creates the folder and database and starts txAdmin.'],
     [Database, 'Database included', 'Browse, edit, import and back up without other tools.'],
@@ -47,6 +48,7 @@ function Welcome({ next, skip }) {
       {features.map(([Icon, title, text]) => <li key={title}><Icon size={19} /><div><b>{title}</b><span className="dim">{text}</span></div></li>)}
     </ul>
     <Button variant="solid wide" onClick={next}>Create my first server</Button>
+    <Button variant="ghost wide" onClick={() => { skip(); learn(); }}>New to FiveM? Read this first</Button>
     <Button variant="ghost wide" onClick={skip}>Skip for now</Button>
   </>;
 }

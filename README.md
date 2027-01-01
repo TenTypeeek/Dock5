@@ -11,6 +11,8 @@ Windows desktop app, or a web panel for your Ubuntu VPS.
 
 </div>
 
+**New to FiveM?** Start with [FiveM for beginners](docs/BEGINNERS.md), then [Sell things with Tebex](docs/TEBEX.md). Both are also inside Dock5, under **Learn**.
+
 ## Install
 
 ### Windows
@@ -33,6 +35,8 @@ When it finishes it shows your panel's address and a **setup key**. Open the add
 |---|---|
 | **Servers** | Several at once, each with its own ports and database. Start and stop from any screen. txAdmin still does the setup and the console. |
 | **Config** | `server.cfg` as a form that works with any framework. Switch resources on and off and reorder them. The old file is kept as `server.cfg.bak`. |
+| **Store** | Connect Tebex, build rewards from picked items and money, and have them delivered in game, also to players who were offline. |
+| **Learn** | Beginner guides to FiveM, Cfx.re and selling with Tebex. |
 | **Database** | Laid out like phpMyAdmin: browse, search, insert, SQL, import and export. |
 | **Files** | File manager and editor, card or details view, WinSCP, and SFTP users limited to the folders you tick. |
 | **Accounts** | Web panel only. An owner, the users they add, and passkeys. |

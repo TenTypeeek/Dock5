@@ -26,6 +26,7 @@ mod services;
 mod settings;
 mod shield;
 mod setup;
+mod tebex;
 mod terminate;
 mod sftp;
 mod txadmin;
@@ -256,6 +257,9 @@ impl App {
                 let server = s.server()?;
                 out(serde_json::json!({ "game": services::port_open(server.port), "txadmin": services::port_open(server.txa_port) }))
             }
+            "tebex_state" => out(tebex::state(self)?),
+            "tebex_secret" => out(tebex::set_secret(self, &arg::<String>(&a, "secret")?)?),
+            "tebex_save" => out(tebex::save(self, arg(&a, "rewards")?)?),
             "known_players" => out(pickers::known_players(self)?),
             "browse" => out(pickers::browse(&arg::<String>(&a, "path")?)?),
             "logs" => {

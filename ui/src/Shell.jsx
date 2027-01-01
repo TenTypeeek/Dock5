@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, PanelLeft, Play, Plus,
-  ArrowUpCircle, OctagonX, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
+  ArrowUpCircle, BookOpen, ShoppingBag, OctagonX, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
 } from 'lucide-react';
 import { Activity } from './Activity.jsx';
 import { web } from './api.js';
@@ -21,11 +21,12 @@ export const PLACES = [
   { page: 'database', need: ['database_view', 'database_edit'], label: 'Database', icon: Database, views: [['browse', 'Browser', Table2], ['manage', 'All databases', Database]] },
   { page: 'files', need: ['files_view', 'sftp'], label: 'Files', icon: FolderTree, views: [['files', 'File manager', FolderTree], ['access', 'SFTP users', KeyRound]] },
   { page: 'config', need: ['config', 'files_view'], label: 'Config', icon: FileCog },
+  { page: 'store', need: ['config'], label: 'Store', icon: ShoppingBag },
   { page: 'server', need: ['server_settings'], label: 'Server settings', icon: SlidersHorizontal },
   { page: 'ai', need: ['ai'], label: 'AI access', icon: Sparkles },
   { page: 'history', need: ['timeline'], label: 'Timeline', icon: History },
 ];
-const EXTRA = [{ page: 'create', need: ['servers'], label: 'New server', icon: Plus }, { page: 'updates', need: ['updates'], label: 'Updates', icon: ArrowUpCircle }, { page: 'settings', need: ['owner'], label: 'Dock5 settings', icon: Settings }, { page: 'preferences', label: 'App settings', icon: Paintbrush }, ...(web ? [{ page: 'account', label: 'Account', icon: CircleUser }] : [])];
+const EXTRA = [{ page: 'learn', label: 'Learn', icon: BookOpen }, { page: 'create', need: ['servers'], label: 'New server', icon: Plus }, { page: 'updates', need: ['updates'], label: 'Updates', icon: ArrowUpCircle }, { page: 'settings', need: ['owner'], label: 'Dock5 settings', icon: Settings }, { page: 'preferences', label: 'App settings', icon: Paintbrush }, ...(web ? [{ page: 'account', label: 'Account', icon: CircleUser }] : [])];
 
 /** The permissions a screen takes; any one of them is enough. */
 export function neededFor(page, view) {
@@ -165,7 +166,7 @@ export function Header({ toggleSidebar, notes, clearNotes }) {
     <header className="topbar">
       <button type="button" className="icon-btn" aria-label="Toggle sidebar" title="Toggle sidebar (Ctrl+B)" onClick={toggleSidebar}><PanelLeft size={17} /></button>
       <ol className="trail">
-        {server && !['create', 'settings', 'account', 'updates', 'preferences'].includes(route.page) && <li><button type="button" onClick={() => go('home')}>{server.name}</button></li>}
+        {server && !['learn', 'create', 'settings', 'account', 'updates', 'preferences'].includes(route.page) && <li><button type="button" onClick={() => go('home')}>{server.name}</button></li>}
         <li>{view ? <button type="button" onClick={() => go(route.page)}>{place.label}</button> : <b>{place?.label}</b>}</li>
         {view && <li><b>{view[1]}</b></li>}
       </ol>
