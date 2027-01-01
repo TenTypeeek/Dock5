@@ -78,8 +78,17 @@ pub fn start(app: Weak<App>, token: String, port: u16) -> R<Running> {
     Ok(Running { server, port })
 }
 
+/// The guides of docs/, so an assistant can explain Dock5 and FiveM.
+const GUIDES: [(&str, &str); 4] = [
+    ("ai", include_str!("../../docs/AI.md")),
+    ("dock5", include_str!("../../docs/DOCK5.md")),
+    ("basics", include_str!("../../docs/BEGINNERS.md")),
+    ("tebex", include_str!("../../docs/TEBEX.md")),
+];
+
 /// name, description, arguments (all strings), whether it changes something.
-const TOOLS: [(&str, &str, &[&str], bool); 10] = [
+const TOOLS: [(&str, &str, &[&str], bool); 11] = [
+    ("guide", "How to help, and guides to Dock5, FiveM and Tebex. Topic: ai, dock5, basics or tebex.", &["topic"], false),
     ("list_servers", "All FiveM servers with status, ports and players.", &[], false),
     ("server_log", "Recent console output of a server.", &["server"], false),
     ("list_files", "Files in a folder of a server.", &["server", "path"], false),
@@ -138,6 +147,10 @@ fn call(app: &App, name: &str, args: &Value) -> R<String> {
             .ok_or_else(|| format!("No server called '{wanted}'."))
     };
     match name {
+        "guide" => {
+            let topic = text("topic");
+            GUIDES.iter().find(|g| g.0 == topic).map(|g| g.1.to_string()).ok_or_else(|| "The topics are ai, dock5, basics and tebex.".into())
+        }
         "list_servers" => Ok(serde_json::to_string(&crate::profile::all(app)).map_err(err)?.split("data:image").next().map(|_| {
             let mut all = serde_json::to_value(crate::profile::all(app)).unwrap_or_default();
             all.as_array_mut().into_iter().flatten().for_each(|s| {
@@ -215,6 +228,8 @@ fn answer(app: &App, message: &Value) -> Option<Value> {
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "dock5", "version": env!("CARGO_PKG_VERSION") },
+            // Read by the assistant when it connects.
+            "instructions": GUIDES[0].1,
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(tools(app.store.get().mcp_write)),

@@ -17,6 +17,7 @@ mod manage;
 #[cfg(windows)]
 mod job;
 mod mcp;
+mod mode;
 mod perf;
 mod pickers;
 mod presence;
@@ -128,7 +129,7 @@ impl App {
             changes::record(self, change);
         }
         // Sent after failures too, so the progress bar never stays behind.
-        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "db_restore" | "clear_cache" | "fx_terminate") {
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "set_dev" | "db_restore" | "clear_cache" | "fx_terminate") {
             (self.emit)("progress", Value::String("Done".into()));
         }
         result
@@ -257,6 +258,9 @@ impl App {
                 let server = s.server()?;
                 out(serde_json::json!({ "game": services::port_open(server.port), "txadmin": services::port_open(server.txa_port) }))
             }
+            "set_dev" => out(mode::set(self, arg(&a, "dev")?)?),
+            "tebex_purchases" => out(tebex::purchases(self)?),
+            "tebex_edit" => out(tebex::edit(self, arg(&a, "key")?, arg(&a, "give")?)?),
             "tebex_state" => out(tebex::state(self)?),
             "tebex_secret" => out(tebex::set_secret(self, &arg::<String>(&a, "secret")?)?),
             "tebex_save" => out(tebex::save(self, arg(&a, "rewards")?)?),
@@ -292,7 +296,7 @@ impl App {
             "db_backup" => out(database::db_backup(store, arg(&a, "db")?)?),
             "install_mariadb" => out(setup::install_mariadb(self)?),
             "install_fxserver" => out(setup::install_fxserver(self)?),
-            "create_server" => out(setup::create_server(self, arg(&a, "name")?)?),
+            "create_server" => out(setup::create_server(self, arg(&a, "name")?, arg::<Option<bool>>(&a, "dev")?.unwrap_or(false))?),
             "open_txadmin" => out(txadmin::open(self)?),
             "txadmin_setup" => out(txadmin::setup(self)?),
             "servers_dir" => out(&self.servers_dir),

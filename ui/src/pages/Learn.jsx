@@ -3,12 +3,13 @@ import { useState } from 'react';
 import { Copy } from 'lucide-react';
 import beginners from '../../../docs/BEGINNERS.md?raw';
 import tebex from '../../../docs/TEBEX.md?raw';
+import dock5 from '../../../docs/DOCK5.md?raw';
 import { web } from '../api.js';
 import { outcomes, useApp } from '../context.js';
 import { Card, Page, Segmented } from '../ui.jsx';
 
-const GUIDES = { 'BEGINNERS.md': beginners, 'TEBEX.md': tebex };
-const TABS = [{ value: 'BEGINNERS.md', label: 'FiveM basics' }, { value: 'TEBEX.md', label: 'Tebex store' }];
+const GUIDES = { 'BEGINNERS.md': beginners, 'DOCK5.md': dock5, 'TEBEX.md': tebex };
+const TABS = [{ value: 'BEGINNERS.md', label: 'FiveM basics' }, { value: 'DOCK5.md', label: 'Using Dock5' }, { value: 'TEBEX.md', label: 'Tebex store' }];
 
 /** Text to copy, with its button. */
 export function Snippet({ text }) {

@@ -174,6 +174,7 @@ export function Header({ toggleSidebar, notes, clearNotes }) {
       <Activity notes={notes} clear={clearNotes} />
       {server && (
         <div className="row controls">
+          {server.dev && <span className="chip" title="Development server: 10 player slots">DEV</span>}
           <span className="state"><i className={`live ${running ? 'on' : ''}`} />{running ? 'Running' : 'Stopped'}</span>
           {!can('control') ? null : running ? <>
             <Button icon={RotateCw} busyLabel="Restarting" onClick={() => run('fx_stop', 'fx_start')}>Restart</Button>

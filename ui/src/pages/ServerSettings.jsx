@@ -5,7 +5,8 @@ import { useApp, useLoad } from '../context.js';
 import { Bone } from '../loading.jsx';
 import Select from '../Select.jsx';
 import { LogoPicker } from '../ServerLogo.jsx';
-import { Button, Card, Chip, Empty, Page } from '../ui.jsx';
+import { Button, Card, Chip, Empty, Page, Segmented } from '../ui.jsx';
+import { TYPES, typeNote } from '../types.js';
 
 const fields = (s) => ({ name: s.name, build: s.build ?? '', port: s.port, txa_port: s.txa_port, max_slots: s.max_slots ?? 0, autostart: !!s.autostart,
   timezone: s.timezone ?? '', cache_hour: s.cache_hour ?? -1,
@@ -36,6 +37,17 @@ function Form({ server }) {
   const presence = (key, value) => setForm((f) => ({ ...f, presence: { ...f.presence, [key]: value } }));
   const needsRestart = ['build', 'port', 'txa_port', 'max_slots', 'timezone'].some((k) => before[k] !== changes[k]);
 
+  const switchType = async (type) => {
+    const dev = type === 'dev';
+    if (dev === !!server.dev) return;
+    const note = dev ? 'It will run with 10 player slots. Your current number is remembered.' : 'It gets its earlier number of slots back. Custom clothing then needs Element Club if that is more than 10.';
+    if (!(await ask(`Switch ${server.name} to ${dev ? 'development' : 'production'}? ${note}${running ? ' The server restarts, so players are disconnected.' : ''}`, { confirm: 'Switch' }))) return;
+    if (await call('set_dev', { dev })) {
+      await reload();
+      refreshProfiles();
+    }
+  };
+
   const apply = async () => {
     if (running && needsRestart && !(await ask('This restarts the server, so players are disconnected.', { confirm: 'Save and restart' }))) return;
     const restarted = await call('server_save', { path: server.path, changes });
@@ -58,6 +70,10 @@ function Form({ server }) {
           <label className="field">Name<input value={form.name} maxLength={48} onChange={set('name')} /></label>
           <label className="choice"><input type="checkbox" checked={form.autostart} onChange={(e) => setForm((f) => ({ ...f, autostart: e.target.checked }))} />
             <span><b>Start with Dock5</b><small>Starts this server whenever Dock5 or its service starts.</small></span></label>
+        </Card>
+        <Card title="Server type">
+          <Segmented options={TYPES} value={server.dev ? 'dev' : 'live'} onChange={switchType} />
+          <p className="dim small">{typeNote(server.dev ? 'dev' : 'live')}</p>
         </Card>
         <Card title="FXServer version">
           {builds.loading ? <Bone h={42} r={14} /> : (

@@ -11,6 +11,7 @@ end
 -- pending: bought, not handed over yet. done: purchases already taken, so none counts twice.
 local data = read('deliveries.json') or {}
 data.pending = data.pending or {}
+data.history = data.history or {}
 -- An empty table reads back marked as a list, which would not keep the names put in it.
 if not data.done or next(data.done) == nil then data.done = {} end
 
@@ -99,13 +100,37 @@ end
 
 local warned = {}
 
+--- Changes the owner made in Dock5 to purchases still waiting.
+local function edits()
+    local list = read('edits.json')
+    if not list or #list == 0 then return end
+    SaveResourceFile(RESOURCE, 'edits.json', '[]', -1)
+    for _, edit in ipairs(list) do
+        for i = #data.pending, 1, -1 do
+            local entry = data.pending[i]
+            if entry.key == edit.key then
+                if not edit.give or #edit.give == 0 then
+                    log(('cancelled by the owner: %s'):format(entry.key))
+                    table.remove(data.pending, i)
+                else
+                    log(('changed by the owner: %s'):format(entry.key))
+                    entry.give, entry.why = edit.give, nil
+                end
+            end
+        end
+    end
+    save()
+end
+
 local function deliver(entry)
     local src = find(entry.player)
     if not src then return false end
+    entry.playerName = GetPlayerName(src)
     local kind, player = character(src)
     if not player then return false end
     entry.give = entry.give or owed(entry.reward, entry.quantity)
     if not entry.give then
+        entry.why = 'no reward with this name'
         if not warned[entry.key] then
             warned[entry.key] = true
             log(('no reward called %s. Add it on the Store page; the purchase is kept until then.'):format(entry.reward))
@@ -117,11 +142,18 @@ local function deliver(entry)
         local ran, ok, why = pcall(give, src, kind, player, g)
         if ran and ok then
             table.remove(entry.give, i)
+            entry.got = entry.got or {}
+            entry.got[#entry.got + 1] = g
+            entry.why = nil
             save()
             log(('gave %sx %s to %s (%s)'):format(g.amount, g.name, GetPlayerName(src), entry.key))
-        elseif not warned[entry.key .. g.name] then
-            warned[entry.key .. g.name] = true
-            log(('could not give %s, will keep trying: %s'):format(g.name, ran and why or tostring(ok)))
+        else
+            entry.why = ('%s: %s'):format(g.name, ran and why or tostring(ok))
+            if not warned[entry.key .. g.name] then
+                warned[entry.key .. g.name] = true
+                log(('could not give %s, will keep trying'):format(entry.why))
+                save()
+            end
         end
     end
     return #entry.give == 0
@@ -165,6 +197,7 @@ end, true)
 CreateThread(function()
     while true do
         Wait(10000)
+        edits()
         for i = #data.pending, 1, -1 do
             local entry = data.pending[i]
             if entry and deliver(entry) then
@@ -172,6 +205,9 @@ CreateThread(function()
                 for j = #data.pending, 1, -1 do
                     if data.pending[j] == entry then table.remove(data.pending, j) end
                 end
+                -- The last 50, for the Purchases list in Dock5.
+                data.history[#data.history + 1] = { key = entry.key, reward = entry.reward, player = entry.player, playerName = entry.playerName, got = entry.got, at = os.time() }
+                while #data.history > 50 do table.remove(data.history, 1) end
                 save()
             end
         end

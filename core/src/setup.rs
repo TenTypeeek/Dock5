@@ -136,7 +136,7 @@ fn new_ports(s: &Settings) -> R<(u16, u16, u16)> {
     Ok((free_port(GAME_PORTS, &claimed, services::port_open)?, free_port(TXADMIN_PORTS, &claimed, services::port_open)?, db))
 }
 
-pub fn create_server(app: &App, name: String) -> R<()> {
+pub fn create_server(app: &App, name: String, dev: bool) -> R<()> {
     let name = name.trim().to_string();
     let db = slug(&name);
     if db.is_empty() {
@@ -162,6 +162,7 @@ pub fn create_server(app: &App, name: String) -> R<()> {
         txa_port,
         data: String::new(),
         db_port,
+        dev,
         ..Server::default()
     };
     let database_port = s.db_port_for(&server);

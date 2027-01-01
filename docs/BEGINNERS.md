@@ -78,12 +78,12 @@ Streaming custom clothing to players is an Element Club benefit: every tier list
 
 For building and testing there is a way around that. According to posts on the Cfx.re forum, a server with **10 slots or fewer** can stream custom clothing without Element Club. Cfx.re's own pages that we checked do not mention this, so treat it as something that may change.
 
-1. On the Config page, set **Player slots** to `10` or less.
+1. Open **Server settings** and set **Server type** to **Development**. That holds the server to 10 slots.
 2. Put the clothing pack in `resources`, for example `resources/[clothing]/my_clothes`. Packs come with their own `fxmanifest.lua`, and their models go in a folder called `stream`.
 3. Add it on the Config page and restart.
 4. Join and open your framework's clothing menu to find the new items.
 
-Before you raise the slots above 10, get Element Club, or remove the custom clothing.
+Before you switch back to **Production** with more than 10 slots, get Element Club, or remove the custom clothing.
 
 Only use clothing you made or have the right to use.
 

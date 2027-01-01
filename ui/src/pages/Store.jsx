@@ -1,6 +1,6 @@
 // Tebex: connect the store, and decide what each package hands out in game.
 import { useState } from 'react';
-import { BookOpen, Pencil, Plus, Save, ShoppingBag, Trash2, X } from 'lucide-react';
+import { BookOpen, Pencil, Plus, RotateCw, Save, ShoppingBag, Trash2, X } from 'lucide-react';
 import { invoke } from '../api.js';
 import { useApp, useLoad } from '../context.js';
 import { SkeletonCard } from '../loading.jsx';
@@ -95,6 +95,8 @@ function Editor() {
         <p className="dim small">Then test before selling. The guide shows how.</p>
       </Card>
 
+      <Purchases data={data} />
+
       {editing && (
         <RewardForm reward={editing} data={data} close={() => setEditing(null)}
           save={async (reward) => {
@@ -111,31 +113,108 @@ function Editor() {
 }
 
 const blank = { kind: 'item', name: '', amount: '1' };
+const text = (give) => give.map((g) => ({ ...g, amount: String(g.amount) }));
+const numbers = (give) => give.map((g) => ({ ...g, amount: Number(g.amount) }));
+const complete = (give) => give.length > 0 && give.every((g) => g.name && Number(g.amount) >= 1);
+
+/** The list of things given, each picked from the server's own lists. */
+function Grants({ give, setGive, data }) {
+  const change = (i, next) => setGive((list) => list.map((g, n) => (n === i ? { ...g, ...next } : g)));
+  return (
+    <>
+      {give.map((g, i) => (
+        <div className="grant" key={i}>
+          <Select label="Kind" value={g.kind} options={KINDS} onChange={(kind) => change(i, { kind, name: kind === 'money' ? 'bank' : '' })} />
+          {g.kind === 'money'
+            ? <Select label="Account" value={g.name} options={ACCOUNTS} onChange={(name) => change(i, { name })} />
+            : <Combo aria-label={g.kind === 'item' ? 'Item name' : 'Function name'} placeholder={g.kind === 'item' ? 'Pick or type an item' : 'Pick a function'} value={g.name} onChange={(name) => change(i, { name })} suggestions={g.kind === 'item' ? data.items : data.custom} />}
+          <input type="number" min="1" max="100000000" aria-label="Amount" value={g.amount} onChange={(e) => change(i, { amount: e.target.value })} />
+          <button type="button" className="icon-btn" aria-label="Remove" disabled={give.length === 1} onClick={() => setGive((list) => list.filter((_, n) => n !== i))}><X size={15} /></button>
+        </div>
+      ))}
+      <div><button type="button" className="btn outline" onClick={() => setGive((list) => [...list, blank])}><Plus size={15} />Add another</button></div>
+    </>
+  );
+}
+
+/** What was bought: waiting, with the reason, and recently handed over. */
+function Purchases({ data }) {
+  const { call, ask, toast, owner } = useApp();
+  const list = useLoad(() => invoke('tebex_purchases'), []);
+  const [editing, setEditing] = useState(null);
+  const waiting = list.data?.waiting ?? [];
+  const delivered = list.data?.delivered ?? [];
+  const who = (p) => p.playerName ?? p.player;
+
+  const change = async (key, give, done) => {
+    if (!(await call('tebex_edit', { key, give }))) return;
+    toast(done);
+    setEditing(null);
+    list.reload();
+  };
+  const cancel = async (p) => {
+    if (await ask(`Cancel what ${who(p)} is still owed from ${p.reward}? Nothing more of it is given. Refunding is done in Tebex.`, { confirm: 'Cancel it' })) {
+      await change(p.key, [], 'Cancelled. The server drops it within ten seconds, or when it next runs.');
+    }
+  };
+
+  return (
+    <Card title="Purchases" action={<Button variant="ghost" icon={RotateCw} onClick={list.reload}>Refresh</Button>}>
+      {list.error && <p className="warning">{list.error}</p>}
+      {waiting.map((p) => {
+        const give = Array.isArray(p.give) ? p.give : [];
+        return (
+          <div className="reward" key={p.key}>
+            <div className="row">
+              <span className="grow"><b>{who(p)}</b> bought {p.reward}</span>
+              <Chip tone="warn">Waiting</Chip>
+              {owner && <>
+                <button type="button" className="icon-btn" aria-label={`Change what ${who(p)} gets`} title="Change what they get" onClick={() => setEditing(p)}><Pencil size={15} /></button>
+                <button type="button" className="icon-btn" aria-label={`Cancel for ${who(p)}`} title="Cancel" onClick={() => cancel(p)}><Trash2 size={15} /></button>
+              </>}
+            </div>
+            <p className="dim small">
+              Still to get: {give.length ? summary(give) : 'decided when a reward with this name exists'}.
+              {p.changed ? ' Your change is waiting for the server.' : ''} {p.why ? `Last problem: ${p.why}.` : 'Waiting for the player to be in the server.'}
+            </p>
+          </div>
+        );
+      })}
+      {delivered.map((p) => (
+        <div className="list-row" key={`${p.key}:${p.at}`}>
+          <span className="grow"><b>{who(p)}</b> got {Array.isArray(p.got) && p.got.length ? summary(p.got) : p.reward}</span>
+          <span className="dim small">{new Date(p.at * 1000).toLocaleString()}</span>
+        </div>
+      ))}
+      {!list.loading && !list.error && !waiting.length && !delivered.length && <p className="dim">Nothing bought yet.</p>}
+      {editing && <PurchaseForm purchase={editing} data={data} close={() => setEditing(null)}
+        save={(give) => change(editing.key, give, 'Changed. The server picks it up within ten seconds, or when it next runs.')} />}
+    </Card>
+  );
+}
+
+function PurchaseForm({ purchase, data, save, close }) {
+  const [give, setGive] = useState(Array.isArray(purchase.give) && purchase.give.length ? text(purchase.give) : [blank]);
+  return (
+    <Modal title="Change what they get" note={`Only this purchase by ${purchase.playerName ?? purchase.player}. The reward stays as it is.`} close={close} wide>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (complete(give)) save(numbers(give)); }}>
+        <Grants give={give} setGive={setGive} data={data} />
+        <div className="row end"><button type="submit" className="btn solid" disabled={!complete(give)}>Save</button></div>
+      </form>
+    </Modal>
+  );
+}
 
 function RewardForm({ reward, data, save, close }) {
   const [id, setId] = useState(reward.id);
-  const [give, setGive] = useState(reward.give.length ? reward.give.map((g) => ({ ...g, amount: String(g.amount) })) : [blank]);
-  const change = (i, next) => setGive((list) => list.map((g, n) => (n === i ? { ...g, ...next } : g)));
-  const ready = id && give.length && give.every((g) => g.name && Number(g.amount) >= 1);
+  const [give, setGive] = useState(reward.give.length ? text(reward.give) : [blank]);
+  const ready = id && complete(give);
   return (
     <Modal title={reward.id ? 'Edit reward' : 'New reward'} note="Everything here is given together" close={close} wide>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready) save({ id, give: give.map((g) => ({ ...g, amount: Number(g.amount) })) }); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready) save({ id, give: numbers(give) }); }}>
         <label className="field">Name, without spaces<input autoFocus value={id} maxLength={32} placeholder="starter_pack" onChange={(e) => setId(e.target.value.replace(/[^\w-]/g, '_'))} /></label>
-        {give.map((g, i) => (
-          <div className="grant" key={i}>
-            <Select label="Kind" value={g.kind} options={KINDS} onChange={(kind) => change(i, { kind, name: kind === 'money' ? 'bank' : '' })} />
-            {g.kind === 'money'
-              ? <Select label="Account" value={g.name} options={ACCOUNTS} onChange={(name) => change(i, { name })} />
-              : <Combo aria-label={g.kind === 'item' ? 'Item name' : 'Function name'} placeholder={g.kind === 'item' ? 'Pick or type an item' : 'Pick a function'} value={g.name} onChange={(name) => change(i, { name })} suggestions={g.kind === 'item' ? data.items : data.custom} />}
-            <input type="number" min="1" max="100000000" aria-label="Amount" value={g.amount} onChange={(e) => change(i, { amount: e.target.value })} />
-            <button type="button" className="icon-btn" aria-label="Remove" disabled={give.length === 1} onClick={() => setGive(give.filter((_, n) => n !== i))}><X size={15} /></button>
-          </div>
-        ))}
-        <div className="row">
-          <button type="button" className="btn outline" onClick={() => setGive([...give, blank])}><Plus size={15} />Add another</button>
-          <span className="grow" />
-          <button type="submit" className="btn solid" disabled={!ready}>Save reward</button>
-        </div>
+        <Grants give={give} setGive={setGive} data={data} />
+        <div className="row end"><button type="submit" className="btn solid" disabled={!ready}>Save reward</button></div>
       </form>
     </Modal>
   );

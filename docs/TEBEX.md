@@ -74,6 +74,10 @@ You should get the reward within ten seconds. Use a new last word (`test2`) for 
 
 **A real purchase.** Buy the package yourself, using a Tebex coupon or a very low price. Wait a few minutes. The console should say `purchase saved ... for fivem:` followed by numbers. If it shows something else there, the buyer ID Tebex sends does not match, so do not open the store until it does.
 
+## See and change purchases
+
+The Store page lists purchases: who is still waiting, why, and what was handed over lately. The owner can change what a waiting purchase gives, or cancel it. The change reaches the server within ten seconds, or when it next runs.
+
 ## Custom rewards
 
 Open `resources/[dock5]/dock5_store/custom.lua` on the Files page. Dock5 never overwrites it. Add a function, and it appears under **Custom** on the Store page.

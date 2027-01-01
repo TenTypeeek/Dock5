@@ -600,3 +600,5 @@ details[open] > :not(summary) { animation: rise .25s ease both; }
 .grant { display: grid; grid-template-columns: 130px minmax(0, 1fr) 120px auto; gap: 8px; align-items: center; }
 @media (max-width: 560px) { .grant { grid-template-columns: minmax(0, 1fr) auto; } }
 .field small { font-size: 12px; }
+.problem summary { display: flex; flex-direction: column; gap: 2px; cursor: pointer; padding: 8px 10px; border-radius: 10px; background: var(--soft); }
+.problem code { display: block; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
