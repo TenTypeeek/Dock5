@@ -6,7 +6,9 @@ use mysql::{Conn, OptsBuilder, Value};
 use serde::Serialize;
 use serde_json::{json, Value as Json};
 use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
+use std::process::Stdio;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PAGE: u64 = 100;
@@ -172,18 +174,45 @@ pub fn db_query(store: &Store, db: String, sql: String) -> R<Vec<Grid>> {
     run(&mut connect(&store.get().active_db(), db)?, &sql)
 }
 
+/// Passes SQL on with Windows line endings made plain. Binary mode would otherwise
+/// keep the extra character, which breaks DELIMITER lines.
+fn unix_lines(from: &mut impl BufRead, to: &mut impl Write) -> std::io::Result<()> {
+    let mut line = vec![];
+    while from.read_until(b'\n', &mut line)? > 0 {
+        if line.ends_with(b"\r\n") {
+            line.truncate(line.len() - 2);
+            line.push(b'\n');
+        }
+        to.write_all(&line)?;
+        line.clear();
+    }
+    Ok(())
+}
+
 /// Imports through the MariaDB client, which understands DELIMITER and large dumps.
 pub fn import_file(s: &Settings, db: &str, file: &Path) -> R<()> {
     let client = tool(&s.mariadb_bin, &["mariadb", "mysql"])?;
-    let out = hidden(client)
-        .args(["--no-defaults", "--protocol=tcp", "--host=127.0.0.1", "--user=root", "--default-character-set=utf8mb4"])
+    let mut sql = BufReader::new(File::open(file).map_err(err)?);
+    let mut child = hidden(client)
+        // Binary mode turns off the client's own commands, such as \! which runs a shell,
+        // so a .sql file from someone else can only do database things.
+        // --no-defaults has to come first.
+        .args(["--no-defaults", "--binary-mode", "--protocol=tcp", "--host=127.0.0.1", "--user=root", "--default-character-set=utf8mb4"])
         .arg(format!("--port={}", s.db_port))
         .arg(format!("--database={db}"))
         .env("MYSQL_PWD", &s.db_password)
-        .stdin(File::open(file).map_err(err)?)
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(err)?;
+    let mut input = child.stdin.take().ok_or("The database client takes no input.")?;
+    let feeding = std::thread::spawn(move || unix_lines(&mut sql, &mut input));
+    let out = child.wait_with_output().map_err(err)?;
+    let fed = feeding.join().map_err(|_| "The import stopped unexpectedly.")?;
     if out.status.success() {
+        // A file that could not be read to the end was only partly imported.
+        fed.map_err(err)?;
         Ok(())
     } else {
         Err(format!("Import failed: {}", String::from_utf8_lossy(&out.stderr).trim()))

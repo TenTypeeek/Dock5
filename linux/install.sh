@@ -24,8 +24,12 @@ CARGO_PROFILE_RELEASE_LTO=false cargo build --release -p dock5-server --manifest
 if ! id dock5 >/dev/null 2>&1; then
   useradd --system --create-home --home-dir /var/lib/dock5 --shell /usr/sbin/nologin dock5
 fi
-install -d -o dock5 -g dock5 -m 750 /var/lib/dock5 /var/lib/dock5/data
-install -d /opt/dock5
+install -d -o dock5 -g dock5 -m 750 /var/lib/dock5
+# dock5 controls its home folder, so root never acts inside it: a link planted there
+# would otherwise hand dock5 whatever it points at.
+runuser -u dock5 -- install -d -m 750 /var/lib/dock5/data
+# Root's own folder, whatever it was before: the script in it runs as root.
+install -d -o root -g root -m 755 /opt/dock5
 install -d -o dock5 -g dock5 -m 750 /opt/dock5/servers
 
 # Ubuntu confines MariaDB with AppArmor. Let it use Dock5's data folder, and nothing more.

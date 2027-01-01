@@ -121,10 +121,9 @@ function Editor() {
       </>}
     >
       <div className="split-row even">
-        <Card title="Server listing">
+        <Card>
           <p className="small">The server list takes your name, description, tags, language, pictures and Discord link from the Cfx.re Portal.</p>
           <div><Button icon={ExternalLink} onClick={openPortal}>Open portal.cfx.re</Button></div>
-          <p className="dim small">Lines for these already in server.cfg stay as they are. Change them as text under Files.</p>
         </Card>
         <div className="stack">
           <Card title="Game">{GAME.map(field)}</Card>

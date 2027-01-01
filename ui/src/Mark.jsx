@@ -1,4 +1,4 @@
-// The Dock5 mark. The master files are in design/logo/kit.
+// The Dock5 mark.
 export default function Mark({ size = '' }) {
   return (
     <svg className={`logo ${size}`} viewBox="32 32 192 192" fill="currentColor" aria-hidden="true">
