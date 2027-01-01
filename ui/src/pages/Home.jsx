@@ -84,8 +84,12 @@ export default function Home() {
 
         <section className="tile wide">
           <span className="label">Server CPU right now</span>
-          <strong>{value(mine ? <Tween value={mine.core} format={(v) => `${v.toFixed(1)}%`} /> : '–')}</strong>
-          <span className="dim small">100% is one core fully busy{perf?.cores.length ? `, of ${perf.cores.length} cores` : ''}.</span>
+          <strong>
+            {value(mine ? <Tween value={mine.core / 100} format={(v) => v.toFixed(2)} /> : '–')}
+            {!waiting && mine && <small>of {perf.cores.length} cores</small>}
+          </strong>
+          {mine && perf ? <div className="meter" role="meter" aria-label="Server CPU" aria-valuemin={0} aria-valuemax={perf.cores.length} aria-valuenow={Number((mine.core / 100).toFixed(2))}><i style={{ width: `${Math.min(100, mine.cpu)}%` }} /></div>
+            : <span className="dim small">Shows while the server is running.</span>}
         </section>
         <section className="tile center"><strong>{value(profile?.online ? <Tween value={profile.resources} /> : '–')}</strong><span className="label">Resources</span></section>
         <section className="tile center"><strong>{value(mine ? <Tween value={mine.memory} format={size} /> : '–')}</strong><span className="label">Server RAM</span></section>

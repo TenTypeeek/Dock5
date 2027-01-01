@@ -1,6 +1,6 @@
 // server.cfg as a form.
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, FileCog, Plus, RotateCw, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, Eye, EyeOff, FileCog, Plus, RotateCw, Save, Trash2 } from 'lucide-react';
 import { invoke, web } from '../api.js';
 import { addResource, otherLine, others, parse, resources, serialize, toggleLine } from '../cfg.js';
 import { useApp } from '../context.js';
@@ -12,16 +12,6 @@ import { SkeletonCard } from '../loading.jsx';
 const choose = (list) => list.map(([value, label]) => ({ value, label }));
 
 /** [key, label, kind, extra]. `select` takes its choices, `text` takes suggestions. */
-const IDENTITY = [
-  ['sv_hostname', 'Server name in the list', 'text'],
-  ['sv_projectName', 'Project name', 'text'],
-  ['sv_projectDesc', 'Short description', 'text'],
-  ['tags', 'Tags, separated by commas', 'text', ['roleplay', 'roleplay, economy', 'freeroam', 'racing', 'drift']],
-  ['locale', 'Language', 'text', ['en-US', 'en-GB', 'cs-CZ', 'sk-SK', 'de-DE', 'fr-FR', 'es-ES', 'pl-PL', 'pt-BR', 'nl-NL', 'it-IT', 'tr-TR', 'root-AQ']],
-  ['banner_detail', 'Banner image link (server page)', 'text'],
-  ['banner_connecting', 'Banner image link (connecting screen)', 'text'],
-  ['load_server_icon', 'Icon file, a 96×96 PNG', 'text', ['myLogo.png']],
-];
 const GAME = [
   ['sv_maxclients', 'Player slots', 'text', ['8', '32', '48', '64', '128', '256']],
   ['sv_enforceGameBuild', 'Game build', 'select', [['', 'Newest the server supports'], ['2189', '2189 Cayo Perico'], ['2372', '2372 Los Santos Tuners'], ['2545', '2545 The Contract'],
@@ -90,6 +80,13 @@ function Editor() {
     toast(status.fxserver.running ? 'Saved. Restart the server to use it.' : 'Saved');
   };
 
+  // The desktop window cannot open a browser tab, so the address is copied there instead.
+  const openPortal = async () => {
+    if (web) return window.open('https://portal.cfx.re', '_blank', 'noopener');
+    try { await navigator.clipboard.writeText('https://portal.cfx.re'); toast('Address copied. Paste it into your browser.'); } catch { toast('Go to portal.cfx.re'); }
+    return undefined;
+  };
+
   const field = ([key, label, kind, extra]) => {
     const value = cfg.values[key] ?? '';
     if (kind === 'select') {
@@ -124,9 +121,10 @@ function Editor() {
       </>}
     >
       <div className="split-row even">
-        <Card title="Server identity">
-          <p className="small">Since October 2026, the server list takes the name, description, tags, language, pictures and Discord link from the Cfx.re Portal. Set them at {web ? <a href="https://portal.cfx.re" target="_blank" rel="noreferrer">portal.cfx.re</a> : <code>portal.cfx.re</code>}. Up to 5 tags show; banner 2560×280, profile picture 512×512.</p>
-          {IDENTITY.map(field)}
+        <Card title="Server listing">
+          <p className="small">The server list takes your name, description, tags, language, pictures and Discord link from the Cfx.re Portal.</p>
+          <div><Button icon={ExternalLink} onClick={openPortal}>Open portal.cfx.re</Button></div>
+          <p className="dim small">Lines for these already in server.cfg stay as they are. Change them as text under Files.</p>
         </Card>
         <div className="stack">
           <Card title="Game">{GAME.map(field)}</Card>

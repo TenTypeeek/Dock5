@@ -1,21 +1,11 @@
 // Reads server.cfg into fields and writes it back.
 //
-// Settings with one value (name, slots, keys...) are gathered into labelled sections at
+// Settings with one value (slots, keys...) are gathered into labelled sections at
 // the top. Every other line stays where it was: the order of `ensure`, `exec`, permissions
 // and framework settings matters, so it is never changed unless the user moves a resource.
 
 /** `write` is the command that sets each one. */
 export const SECTIONS = [
-  ['Server identity', [
-    ['sv_hostname', 'sv_hostname'],
-    ['sv_projectName', 'sets sv_projectName'],
-    ['sv_projectDesc', 'sets sv_projectDesc'],
-    ['tags', 'sets tags'],
-    ['locale', 'sets locale'],
-    ['banner_detail', 'sets banner_detail'],
-    ['banner_connecting', 'sets banner_connecting'],
-    ['load_server_icon', 'load_server_icon'],
-  ]],
   ['Game', [
     ['sv_maxclients', 'sv_maxclients'],
     ['sv_enforceGameBuild', 'set sv_enforceGameBuild'],
@@ -32,6 +22,9 @@ export const SECTIONS = [
   // Shown, not edited here: Dock5 sets the port under Server settings.
   ['Network', [['endpoint_add_tcp', 'endpoint_add_tcp'], ['endpoint_add_udp', 'endpoint_add_udp']]],
 ];
+
+/** Now set in the Cfx.re Portal. Their lines are left where they are and not offered as fields. */
+const LISTING = ['sv_projectname', 'sv_projectdesc', 'tags', 'locale', 'banner_detail', 'banner_connecting'];
 
 const NAMES = new Map(SECTIONS.flatMap(([, keys]) => keys).map(([key]) => [key.toLowerCase(), key]));
 const HEADER = '##';
@@ -124,7 +117,7 @@ export const toggleLine = (line, on) => (on ? line.replace(/^(\s*)(?:#|\/\/)\s*/
 export function others(body) {
   return body.flatMap((line, index) => {
     const { words: w, comment } = words(line);
-    return w.length >= 3 && /^set[sr]?$/i.test(w[0]) ? [{ index, command: w[0], name: w[1], value: w.slice(2).join(' '), comment }] : [];
+    return w.length >= 3 && /^set[sr]?$/i.test(w[0]) && !LISTING.includes(w[1].toLowerCase()) ? [{ index, command: w[0], name: w[1], value: w.slice(2).join(' '), comment }] : [];
   });
 }
 
