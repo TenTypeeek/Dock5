@@ -289,6 +289,7 @@ impl App {
             "fx_stop" => out(services::fx_stop(self)),
             "db_list" => out(database::db_list(store)?),
             "db_create" => out(database::db_create(store, arg(&a, "name")?)?),
+            "db_rename" => out(dbadmin::rename(self, arg(&a, "from")?, arg(&a, "to")?)?),
             "db_tables" => out(database::db_tables(store, arg(&a, "db")?)?),
             "db_rows" => out(database::db_rows(store, arg(&a, "db")?, arg(&a, "table")?, arg(&a, "page")?, arg::<Option<database::View>>(&a, "view")?.unwrap_or_default())?),
             "db_update" => out(database::db_update(store, arg(&a, "db")?, arg(&a, "table")?, arg(&a, "key")?, arg(&a, "set")?)?),

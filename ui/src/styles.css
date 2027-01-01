@@ -619,3 +619,52 @@ details[open] > :not(summary) { animation: rise .25s ease both; }
 .list-row.dragging { outline: 2px solid var(--text); }
 .found { list-style: none; padding: 8px; }
 .found button { width: 100%; }
+
+/* Database, the phpMyAdmin details: blue names, icon actions, striped rows, the green strip. */
+.pma { --link: #235a81; --edit: #a86b00; --row: #f4f4f4; --picked: #fff3c4; --note: #ebf8a4; --note-line: #a2d246; --note-text: #1f3300; }
+:root[data-theme="dark"] .pma { --link: #8ec2ee; --edit: #e3b35c; --row: #1a1a1a; --picked: #332d14; --note: #233012; --note-line: #46601f; --note-text: #d3eda4; }
+.pma .trail li svg, .pma .trail button svg { margin-right: 5px; vertical-align: -2px; }
+.pma .trail button, .pma .trail b { display: inline-flex; align-items: center; }
+.pma .trail li + li::before { content: "\00bb"; }
+.pma .tabs button { display: inline-flex; align-items: center; gap: 7px; }
+.pma-tree ul ul { border-left-style: dotted; border-left-width: 2px; }
+.pma-tree li button.new { color: var(--text); font-weight: 500; }
+span.pma-box { width: 13px; flex: none; }
+.pma .panel th, .pma .panel td { padding: 4px 10px; font-size: 14px; }
+.pma .panel th { background: var(--soft); color: var(--text); }
+.pma .panel tbody tr:nth-child(even) { background: var(--row); }
+.pma .panel tbody tr:hover { background: var(--soft); }
+.pma .panel tbody tr.picked { background: var(--picked); }
+.pma .panel .data th .sort, .pma-name, .pma-act, .pma .link { color: var(--link); }
+.pma-act { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; padding: 1px 2px; font-size: 13.5px; white-space: nowrap; }
+.pma-act:hover:not(:disabled) { text-decoration: underline; }
+.pma-act.edit svg { color: var(--edit); }
+.pma-act.bad svg { color: var(--bad); }
+.pma-selected { gap: 14px; font-size: 14px; padding-left: 10px; }
+.pma-selected label, .pma-bar label { display: inline-flex; align-items: center; gap: 6px; }
+.pma-sum td { font-weight: 800; }
+.pma-notice { display: flex; gap: 8px; align-items: center; padding: 9px 12px; border-radius: 6px; border: 1px solid var(--note-line); background: var(--note); color: var(--note-text); font-size: 14px; }
+.pma-notice svg { flex: none; }
+.pma-query { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 6px; background: var(--soft); }
+.pma-sql { font: 13px/1.6 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.pma-sql .word { color: #a0219c; font-weight: 700; }
+.pma-sql .name { color: var(--link); }
+.pma-sql .number, .pma-sql .text { color: var(--good); }
+:root[data-theme="dark"] .pma-sql .word { color: #e08ade; }
+.pma-bar { font-size: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.pma-bar .select { min-height: 32px; padding: 4px 10px; }
+.pma-bar input:not([type="checkbox"]) { padding: 5px 10px; }
+.pma-page { width: 90px; }
+.pma-find { display: flex; flex: 1; min-width: 180px; }
+.pma-find > * { flex: 1; }
+.pma-info { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.pma-info legend { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-weight: 700; }
+.pma-info table { width: auto; min-width: 220px; }
+.pma-info th, .pma-info td { padding: 3px 10px; font-size: 13.5px; }
+.pma-keyicon { margin-left: 6px; color: var(--edit); vertical-align: -2px; }
+.pma-key { text-decoration: underline; }
+.pma-new { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto auto 30px; gap: 10px; align-items: center; font-size: 14px; }
+.pma-new label { display: flex; align-items: center; gap: 5px; }
+@media (max-width: 560px) { .pma-new { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.pma-name { white-space: nowrap; overflow-wrap: normal; }
+.pma-table .pma-act { margin-right: 8px; }

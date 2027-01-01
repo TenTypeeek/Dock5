@@ -32,7 +32,7 @@ export default function Backups({ db, reload }) {
   const options = (values) => values.map(([value, label]) => ({ value, label }));
 
   const restore = async (backup) => {
-    if (!(await ask(`Put ${db} back to ${new Date(backup.at * 1000).toLocaleString()}? What is in it now is backed up first. Stop the server before restoring.`, { confirm: 'Restore' }))) return;
+    if (!(await ask(`Replace ${db} with the backup from ${new Date(backup.at * 1000).toLocaleString()}? Everything added or changed since then goes, including new tables. What is in it now is backed up first. Stop the server before restoring.`, { confirm: 'Restore' }))) return;
     if (await call('db_restore', { db, file: backup.file })) { toast('Backup restored'); list.reload(); reload(); }
   };
 

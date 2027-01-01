@@ -80,6 +80,7 @@ pub fn describe(app: &App, cmd: &str, a: &Value) -> Option<Change> {
         "fm_delete" => ("files", format!("Deleted {}", text(a, "path"))),
         "fm_upload" => ("files", format!("Uploaded {}", text(a, "path"))),
         "db_create" => ("database", format!("Created the database {}", text(a, "name"))),
+        "db_rename" => ("database", format!("Renamed the database {} to {}", text(a, "from"), text(a, "to"))),
         "db_drop" => ("database", format!("Deleted the database {}", text(a, "name"))),
         "db_update" => ("database", format!("Edited a row in {}.{}", text(a, "db"), text(a, "table"))),
         "db_delete" => ("database", format!("Deleted a row from {}.{}", text(a, "db"), text(a, "table"))),

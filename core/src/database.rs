@@ -96,6 +96,18 @@ pub fn run(conn: &mut Conn, sql: &str) -> R<Vec<Grid>> {
     Ok(grids)
 }
 
+/// Removes every table and view, keeping the database and who may use it.
+pub fn empty(s: &Settings, db: &str) -> R<()> {
+    let mut conn = connect(s, Some(db))?;
+    let found: Vec<(String, String)> = conn.query("SHOW FULL TABLES").map_err(err)?;
+    conn.query_drop("SET FOREIGN_KEY_CHECKS = 0").map_err(err)?;
+    for (name, kind) in found {
+        let what = if kind == "VIEW" { "VIEW" } else { "TABLE" };
+        conn.query_drop(format!("DROP {what} IF EXISTS {}", ident(&name))).map_err(err)?;
+    }
+    Ok(())
+}
+
 pub fn db_list(store: &Store) -> R<Vec<String>> {
     let all: Vec<String> = connect(&store.get().active_db(), None)?.query("SHOW DATABASES").map_err(err)?;
     Ok(all.into_iter().filter(|d| !SYSTEM.contains(&d.as_str())).collect())
@@ -132,6 +144,8 @@ pub struct View {
     #[serde(default)]
     text: String,
     column: Option<String>,
+    /// Rows on a page; 100 when not said, and never more than a query returns.
+    limit: Option<u64>,
 }
 
 /// The WHERE and ORDER BY of a view. Only real column names are used, and the
@@ -173,11 +187,12 @@ pub fn db_rows(store: &Store, db: String, table: String, page: u64, view: View) 
         .exec_first(format!("SELECT COUNT(*) FROM {}{filter}", ident(&table)), params.clone())
         .map_err(err)?
         .unwrap_or(0);
-    let sql = format!("SELECT * FROM {}{filter}{order} LIMIT {PAGE} OFFSET {}", ident(&table), page.saturating_mul(PAGE));
+    let size = view.limit.unwrap_or(PAGE).clamp(1, QUERY_LIMIT as u64);
+    let sql = format!("SELECT * FROM {}{filter}{order} LIMIT {size} OFFSET {}", ident(&table), page.saturating_mul(size));
     let found: Vec<mysql::Row> = conn.exec(sql, params).map_err(err)?;
     let rows = found.into_iter().map(|row| row.unwrap().into_iter().map(to_json).collect()).collect();
     let grid = Grid { columns, rows, affected: 0, truncated: false };
-    Ok(Table { grid, keys, total, page: PAGE })
+    Ok(Table { grid, keys, total, page: size })
 }
 
 /// Builds a WHERE clause that matches exactly one row by its primary key.
@@ -289,7 +304,7 @@ pub fn backup(s: &Settings, data: &Path, db: String) -> R<String> {
     let safe = file_name_of(&db);
     let file = dir.join(format!("{safe}-{stamp}.sql"));
     let out = hidden(dump)
-        .args(["--no-defaults", "--protocol=tcp", "--host=127.0.0.1", "--user=root", "--single-transaction", "--routines"])
+        .args(["--no-defaults", "--protocol=tcp", "--host=127.0.0.1", "--user=root", "--single-transaction", "--routines", "--events"])
         .arg(format!("--port={}", s.db_port))
         .arg(format!("--result-file={}", file.display()))
         .arg(&db)
@@ -311,7 +326,7 @@ mod tests {
     #[test]
     fn views_only_use_real_columns_and_pass_text_apart() {
         let columns = vec!["id".to_string(), "name".to_string()];
-        let view = View { sort: Some("name".into()), desc: true, text: "50%_".into(), column: None };
+        let view = View { sort: Some("name".into()), desc: true, text: "50%_".into(), column: None, limit: None };
         let (filter, order, params) = view_sql(&view, &columns).unwrap();
         assert_eq!(filter, " WHERE CAST(`id` AS CHAR) LIKE ? OR CAST(`name` AS CHAR) LIKE ?");
         assert_eq!(order, " ORDER BY `name` DESC");

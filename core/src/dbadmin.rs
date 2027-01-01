@@ -217,6 +217,132 @@ pub fn clean_up(app: &App) -> Vec<String> {
     notes
 }
 
+/// server.cfg with the database `from` in its connection string changed to `to`.
+fn rename_in_config(cfg: &str, from: &str, to: &str) -> String {
+    const MARKER: &str = "mysql_connection_string";
+    let place = |line: &str| -> Option<usize> {
+        let after = line.find(MARKER)? + MARKER.len();
+        if let Some(uri) = line[after..].find("mysql://").map(|i| after + i + "mysql://".len()) {
+            let host = line.rfind('@').filter(|i| *i >= uri).map_or(uri, |i| i + 1);
+            return Some(host + line[host..].find('/')? + 1);
+        }
+        let mut at = after;
+        for part in line[after..].split(';') {
+            if let Some((key, value)) = part.split_once('=') {
+                let key = key.trim_matches([' ', '\t', '"', '\'']).to_lowercase();
+                if matches!(key.as_str(), "database" | "db" | "initial catalog") {
+                    return Some(at + part.len() - value.trim_start_matches([' ', '"', '\'']).len());
+                }
+            }
+            at += part.len() + 1;
+        }
+        None
+    };
+    cfg.split_inclusive('\n')
+        .map(|line| {
+            let named = connection_database(line).is_some_and(|d| d.eq_ignore_ascii_case(from));
+            match place(line).filter(|_| named) {
+                Some(at) if line.get(at..at + from.len()).is_some_and(|d| d.eq_ignore_ascii_case(from)) => {
+                    format!("{}{to}{}", &line[..at], &line[at + from.len()..])
+                }
+                _ => line.to_string(),
+            }
+        })
+        .collect()
+}
+
+/// Kept to characters that need no escaping in a connection string or a file name.
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Renames a database. MariaDB cannot do that itself, so it is backed up, loaded
+/// under the new name, and only then is the old one removed. Servers that use it
+/// are pointed at the new name.
+pub fn rename(app: &App, from: String, to: String) -> R<String> {
+    let _job = app.job.lock().unwrap();
+    let to = to.trim().to_string();
+    if !valid_name(&to) {
+        return Err("Use up to 64 letters, numbers, _ or - for the name.".into());
+    }
+    let mut s = app.store.get();
+    let active = s.active_db();
+    let port = active.db_port;
+    let mut conn = database::connect(&active, None)?;
+    let all: Vec<String> = conn.query("SHOW DATABASES").map_err(err)?;
+    if SYSTEM.contains(&from.to_lowercase().as_str()) || !all.iter().any(|d| *d == from) {
+        return Err("That database cannot be renamed.".into());
+    }
+    if all.iter().any(|d| d.eq_ignore_ascii_case(&to)) {
+        return Err(format!("There is already a database called {to}."));
+    }
+    let using: Vec<Server> = s
+        .servers
+        .iter()
+        .filter(|x| s.db_port_for(x) == port && databases_of(x).iter().any(|d| d.eq_ignore_ascii_case(&from)))
+        .cloned()
+        .collect();
+    if let Some(x) = using.iter().find(|x| app.services.running(&x.key()) || services::port_open(x.port)) {
+        return Err(format!("Stop {} first: it is using {from}.", x.name));
+    }
+
+    let (charset, collation): (String, String) = conn
+        .exec_first("SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", (&from,))
+        .map_err(err)?
+        .ok_or("That database no longer exists.")?;
+    let file = database::backup(&active, &app.store.dir, from.clone())?;
+    conn.query_drop(format!("CREATE DATABASE {} CHARACTER SET {charset} COLLATE {collation}", database::ident(&to))).map_err(err)?;
+
+    // Until the old database is dropped, any failure puts things back as they were.
+    let mut changed: Vec<(std::path::PathBuf, String)> = vec![];
+    let moved = database::import_file(&active, &to, Path::new(&file)).and_then(|()| {
+        for server in &using {
+            let Ok(root) = server.root() else { continue };
+            let cfg_file = root.join("server.cfg");
+            let Ok(cfg) = std::fs::read_to_string(&cfg_file) else { continue };
+            let next = rename_in_config(&cfg, &from, &to);
+            if next != cfg {
+                std::fs::write(root.join("server.cfg.bak"), &cfg).map_err(err)?;
+                std::fs::write(&cfg_file, next).map_err(err)?;
+                changed.push((cfg_file, cfg));
+            }
+        }
+        for x in s.servers.iter_mut() {
+            if using.iter().any(|u| u.path == x.path) && x.db.eq_ignore_ascii_case(&from) {
+                x.db = to.clone();
+            }
+        }
+        let shared = s.db_port;
+        for o in s.owned.iter_mut().filter(|o| o.db.eq_ignore_ascii_case(&from)) {
+            if (if o.port == 0 { shared } else { o.port }) == port {
+                o.db = to.clone();
+            }
+        }
+        app.store.set(s.clone())
+    });
+    if let Err(e) = moved {
+        for (cfg_file, cfg) in changed {
+            let _ = std::fs::write(cfg_file, cfg);
+        }
+        let _ = conn.query_drop(format!("DROP DATABASE {}", database::ident(&to)));
+        return Err(format!("Nothing was renamed. {e}"));
+    }
+
+    // Database users keep their rights under the new name.
+    for table in ["db", "tables_priv", "columns_priv", "procs_priv"] {
+        let _ = conn.exec_drop(format!("UPDATE mysql.{table} SET Db = ? WHERE Db = ? OR Db = ?"), (&to, &from, from.replace('_', "\\_")));
+    }
+    let _ = conn.query_drop("FLUSH PRIVILEGES");
+    conn.query_drop(format!("DROP DATABASE {}", database::ident(&from)))
+        .map_err(|e| format!("{to} is ready, but the old {from} could not be removed: {e}"))?;
+
+    crate::backups::renamed(app, &from, &to, &all);
+    Ok(match using.len() {
+        0 => format!("{from} is now {to}."),
+        _ => format!("{from} is now {to}, and server.cfg was updated to match."),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,6 +354,17 @@ mod tests {
         let pairs = "set mysql_connection_string \"user=root;database=es_extended;host=localhost\"";
         assert_eq!(connection_database(pairs), Some("es_extended".into()));
         assert_eq!(connection_database("# set mysql_connection_string \"mysql://a@b/old\""), None);
+    }
+
+    #[test]
+    fn renames_only_the_database_in_the_connection_string() {
+        let uri = "set mysql_connection_string \"mysql://rp:rp@127.0.0.1:3307/rp?charset=utf8mb4\"\r\nsv_hostname \"rp\"\r\n";
+        assert_eq!(rename_in_config(uri, "rp", "city"), uri.replace("/rp?", "/city?"));
+        let pairs = "set mysql_connection_string \"user=rp;database=rp;host=localhost\"\n";
+        assert_eq!(rename_in_config(pairs, "rp", "city"), pairs.replace("database=rp", "database=city"));
+        let other = "set mysql_connection_string \"mysql://root@127.0.0.1/rp_dev\"\n";
+        assert_eq!(rename_in_config(other, "rp", "city"), other);
+        assert!(valid_name("my_rp-2") && !valid_name("a/b") && !valid_name(""));
     }
 
     #[test]
