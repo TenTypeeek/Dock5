@@ -14,8 +14,9 @@ export default function Updates() {
   const builds = useLoad(() => invoke('fx_builds'), []);
   const anyRunning = status.servers.some(Boolean);
   const data = report.data;
-  // Recommended unless the person chose otherwise.
-  const target = Number(picked || data?.recommended || data?.newest || 0);
+  // Starts on the build in use. With your own FXServer, on the newest one already downloaded.
+  const downloaded = builds.data?.find((b) => b.downloaded)?.build;
+  const target = Number(picked || data?.build || downloaded || data?.recommended || data?.newest || 0);
 
   if (report.loading) return <Page title="Updates"><div className="split-row even"><SkeletonCard rows={3} /><SkeletonCard rows={3} /></div></Page>;
 
@@ -48,7 +49,7 @@ export default function Updates() {
             <span><small>Newest</small><b>{data?.newest ?? '–'}</b></span></p>
           {options.length > 0 && <div className="field">Build to use<Select label="Build to use" value={String(target)} onChange={setPicked} options={options} /></div>}
           <p className="dim small">Newer builds include a newer txAdmin. The old build stays downloaded, so you can go back.</p>
-          <div><Button variant="solid" icon={ArrowUpCircle} busyLabel="Updating" disabled={!target || target === data?.build} onClick={updateArtifacts}>Update to {target || '–'}</Button></div>
+          <div><Button variant="solid" icon={ArrowUpCircle} busyLabel="Updating" disabled={!target || target === data?.build} onClick={updateArtifacts}>{target && target === data?.build ? `On build ${target}` : `Update to ${target || '–'}`}</Button></div>
         </Card>
         <Card title="txAdmin" action={txCurrent && <Chip tone="good">Up to date</Chip>}>
           <p className="versions"><span><small>Installed</small><b>{data?.txadmin ?? 'None'}</b></span>

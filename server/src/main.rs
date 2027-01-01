@@ -219,6 +219,10 @@ fn handle(mut request: Request, panel: &Panel) {
     } else if !access::allows(owner, &permissions, &access::need(cmd, &args)) {
         return reply(request, 403, refused);
     }
+    // A backup is streamed from disk, as it can be far larger than an answer should be.
+    if cmd == "backup_file" {
+        return send_backup(request, &panel.app, &args);
+    }
     // Each browser tab has its own selected server.
     let chosen = find(&request, "X-Dock5-Server").map(percent_decode);
     let mut result = match &chosen {
@@ -235,6 +239,21 @@ fn handle(mut request: Request, panel: &Panel) {
     }
     match result {
         Ok(value) => reply(request, 200, value),
+        Err(error) => reply(request, 400, json!({ "error": error })),
+    }
+}
+
+fn send_backup(request: Request, app: &App, args: &Value) {
+    let (db, file) = (args["db"].as_str().unwrap_or_default(), args["file"].as_str().unwrap_or_default());
+    let opened = app.backup_path(db, file).and_then(|path| std::fs::File::open(path).map_err(|e| e.to_string()));
+    match opened {
+        Ok(data) => {
+            let response = Response::from_file(data)
+                .with_header(header("Content-Type", "application/sql"))
+                .with_header(header("Cache-Control", "no-store"))
+                .with_header(header("X-Content-Type-Options", "nosniff"));
+            let _ = request.respond(response);
+        }
         Err(error) => reply(request, 400, json!({ "error": error })),
     }
 }

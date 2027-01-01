@@ -7,6 +7,7 @@ import Guide from './Guide.jsx';
 import Mark from './Mark.jsx';
 import SignIn from './SignIn.jsx';
 import { auth } from './auth.js';
+import { mayLeave, setAsker, unsaved } from './unsaved.js';
 import { parse, pathFor } from './router.js';
 import Account from './pages/Account.jsx';
 import Config from './pages/Config.jsx';
@@ -33,6 +34,8 @@ import Timeline from './Activity.jsx';
 const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config, updates: Updates, preferences: Preferences, store: Store, learn: Learn };
 const SAMPLES = 90;
 const REFRESH = 5000;
+// Pages about Dock5 itself, which stay as they are when another server is selected.
+const GLOBAL = ['create', 'settings', 'updates', 'preferences', 'account', 'learn'];
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -41,7 +44,14 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [routed, setRouted] = useState(false);
   const [route, setRoute] = useState({ page: 'home', view: '' });
-  const go = useCallback((page, view) => setRoute({ page, view: view ?? firstView(page) }), []);
+  const shown = useRef(route);
+  shown.current = route;
+  const go = useCallback((page, view) => {
+    const next = { page, view: view ?? firstView(page) };
+    const same = next.page === shown.current.page && next.view === shown.current.view;
+    if (same || !unsaved()) return setRoute(next);
+    return mayLeave().then((ok) => { if (ok) setRoute(next); });
+  }, []);
   const [collapsed, setCollapsed] = useState(localStorage.getItem('dock5Sidebar') === 'small');
   const [searching, setSearching] = useState(false);
   const [booting, setBooting] = useState(true);
@@ -72,11 +82,16 @@ export default function App() {
   const [notes, setNotes] = useState([]);
   const offered = useRef(new Set());
 
+  /** Keeps something in the header's list until it is cleared. A repeat moves back to the top. */
+  const note = useCallback((text) => setNotes((n) => [{ text, at: Date.now() / 1000 }, ...n.filter((x) => x.text !== text)].slice(0, 20)), []);
+
   const toast = useCallback((message, error = false) => {
     const id = Math.random();
+    // A message on screen goes away by itself, so an error is also listed.
+    if (error) note(String(message));
     setToasts((t) => [...t, { id, message: String(message), error }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), error ? 12000 : 5000);
-  }, []);
+  }, [note]);
 
   /** Runs a backend command and shows any failure. Resolves to undefined on error. */
   const call = useCallback(async (command, args) => {
@@ -95,6 +110,7 @@ export default function App() {
 
   /** Modal question. Resolves to null when cancelled, otherwise the input's value (or true). */
   const ask = useCallback((message, options = {}) => new Promise((resolve) => setQuestion({ message, ...options, resolve })), []);
+  setAsker(ask);
 
   // On the web panel each tab keeps its own server, so people do not switch it for each other.
   const chosen = useRef(web ? sessionStorage.getItem('dock5Server') : null);
@@ -120,7 +136,9 @@ export default function App() {
 
   const save = useCallback(async (changes) => {
     const current = await invoke('get_settings');
-    if (await call('save_settings', { settings: { ...current, ...changes } })) await reload();
+    if (!(await call('save_settings', { settings: { ...current, ...changes } }))) return false;
+    await reload();
+    return true;
   }, [call, reload]);
 
   const refreshProfiles = useCallback(() => invoke('overview').then(setProfiles).catch(() => setProfiles((p) => p ?? [])), []);
@@ -185,8 +203,7 @@ export default function App() {
         if (round++ % 8 === 0) {
           const done = await invoke('clean_up');
           if (done.length) {
-            done.forEach((n) => toast(n));
-            setNotes((n) => [...done, ...n]);
+            done.forEach((n) => { toast(n); note(n); });
             await reload();
           }
         }
@@ -197,16 +214,14 @@ export default function App() {
     };
     tick();
     return () => { live = false; clearTimeout(timer); };
-  }, [ready, reload, toast, poke, own, reloadMe]);
+  }, [ready, reload, toast, note, poke, own, reloadMe]);
 
   const server = settings?.servers[settings.active];
 
   // Announce an attack once, and again only after it has stopped and returned.
   useEffect(() => {
     if (perf?.attack && !attacked.current) {
-      const note = `Possible DDoS attack at ${new Date().toLocaleTimeString()}: ${perf.attack.reason}.`;
-      toast(note, true);
-      setNotes((n) => [note, ...n]);
+      toast(`Possible DDoS attack at ${new Date().toLocaleTimeString()}: ${perf.attack.reason}.`, true);
     }
     attacked.current = !!perf?.attack;
   }, [perf, toast]);
@@ -222,15 +237,17 @@ export default function App() {
     }).catch(() => {});
   }, [server, status, guide, question]);
 
-  const selectServer = useCallback((index) => {
+  /** Resolves to false when the server was not switched. */
+  const selectServer = useCallback(async (index) => {
+    if (index !== latest.current.active && !(await mayLeave())) return false;
     if (!web) return save({ active: index });
     const path = latest.current?.servers[index]?.path;
-    if (!path) return undefined;
+    if (!path) return false;
     choose(path);
     setSettings((s) => ({ ...s, active: index }));
     // Status is about the selected server, so ask again at once.
     setPoke((n) => n + 1);
-    return undefined;
+    return true;
   }, [save, choose]);
 
   const createServer = useCallback(async (name, dev = false) => {
@@ -265,12 +282,17 @@ export default function App() {
     return () => removeEventListener('keydown', keys);
   }, []);
   const toggleTheme = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), []);
-  const allServers = useCallback(() => setBooting(true), []);
+  const allServers = useCallback(async () => { if (await mayLeave()) setBooting(true); }, []);
 
   // Web panel: the address follows the screen, and the screen follows the address.
   const wanted = useRef(null);
-  const follow = useCallback(() => {
+  const follow = useCallback(async () => {
     const found = parse(location.pathname, latest.current.servers);
+    // The browser's Back button: stay put, and put the address back, unless they agree.
+    if (unsaved() && !(await mayLeave())) {
+      window.history.pushState(null, '', pathFor(shown.current, latest.current.servers, latest.current.active));
+      return;
+    }
     setBooting(!found);
     if (!found) return;
     setRoute(found.route);
@@ -383,7 +405,7 @@ export default function App() {
         <Sidebar collapsed={collapsed} search={() => setSearching(true)} allServers={allServers} />
         <div className="frame">
           <Header toggleSidebar={() => setCollapsed((v) => !v)} notes={notes} clearNotes={() => setNotes([])} />
-          <main key={`${route.page}:${route.view}:${server?.path}`}><Current /></main>
+          <main key={`${route.page}:${route.view}:${GLOBAL.includes(route.page) ? '' : server?.path}`}><Current /></main>
         </div>
 
         {searching && <Palette close={() => setSearching(false)} allServers={allServers} toggleTheme={toggleTheme} />}

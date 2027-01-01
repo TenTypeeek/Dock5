@@ -1,8 +1,8 @@
 // The frame around every screen: sidebar, header and the search palette.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, PanelLeft, Play, Plus,
-  ArrowUpCircle, BookOpen, ShoppingBag, OctagonX, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
+  ArrowUpCircle, BookOpen, Layers, ShoppingBag, OctagonX, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
 } from 'lucide-react';
 import { Activity } from './Activity.jsx';
 import { web } from './api.js';
@@ -18,7 +18,7 @@ import { Button } from './ui.jsx';
 export const PLACES = [
   { page: 'home', label: 'Home', icon: House },
   { page: 'console', need: ['console'], label: 'Console', icon: SquareTerminal },
-  { page: 'database', need: ['database_view', 'database_edit'], label: 'Database', icon: Database, views: [['browse', 'Browser', Table2], ['manage', 'All databases', Database]] },
+  { page: 'database', need: ['database_view', 'database_edit'], label: 'Database', icon: Database, views: [['browse', 'Browser', Table2], ['manage', 'All databases', Layers]] },
   { page: 'files', need: ['files_view', 'sftp'], label: 'Files', icon: FolderTree, views: [['files', 'File manager', FolderTree], ['access', 'SFTP users', KeyRound]] },
   { page: 'config', need: ['config', 'files_view'], label: 'Config', icon: FileCog },
   { page: 'store', need: ['config'], label: 'Store', icon: ShoppingBag },
@@ -81,7 +81,16 @@ function ServerSwitcher({ collapsed, allServers }) {
   );
 }
 
+// The width at which styles.css shrinks the sidebar to icons.
+const NARROW = window.matchMedia('(max-width: 860px)');
+const useNarrow = () => useSyncExternalStore((changed) => {
+  NARROW.addEventListener('change', changed);
+  return () => NARROW.removeEventListener('change', changed);
+}, () => NARROW.matches);
+
 export function Sidebar({ collapsed, search, allServers }) {
+  const narrow = useNarrow();
+  const small = collapsed || narrow;
   const { route, go, profile, can } = useApp();
   const allowed = (place) => !place.need || can(...place.need);
   // Which groups are closed, remembered between visits.
@@ -94,21 +103,30 @@ export function Sidebar({ collapsed, search, allServers }) {
 
   const item = ({ page, label, icon: Icon, views }) => {
     const here = route.page === page;
-    const expanded = views && !collapsed && !shut[page];
+    const expanded = views && !small && !shut[page];
+    // With only icons showing, each further page of a group gets its own below it.
+    const more = small && views ? views.slice(1).filter(([view]) => can(...neededFor(page, view))) : [];
     return (
       <div key={page}>
         <div className="nav-row">
-          <button type="button" className="nav-item" aria-current={here && !expanded ? 'page' : undefined} title={collapsed ? label : undefined} aria-label={label}
+          <button type="button" className="nav-item" aria-current={here && !expanded && !more.some(([view]) => view === route.view) ? 'page' : undefined} title={small ? label : undefined} aria-label={label}
             onClick={() => { if (views && shut[page]) fold(page, false); go(page); }}>
             <Icon size={17} strokeWidth={1.8} /><span className="grow">{label}</span>
           </button>
-          {views && !collapsed && (
+          {views && !small && (
             <button type="button" className="fold" aria-expanded={!!expanded} aria-label={`${expanded ? 'Hide' : 'Show'} ${label} pages`} onClick={() => fold(page, !shut[page])}>
               <ChevronRight size={15} className="turn" />
             </button>
           )}
         </div>
-        {views && !collapsed && (
+        {more.map(([view, name, ViewIcon]) => (
+          <div className="nav-row" key={view}>
+            <button type="button" className="nav-item" title={name} aria-label={name} aria-current={here && route.view === view ? 'page' : undefined} onClick={() => go(page, view)}>
+              <ViewIcon size={15} strokeWidth={1.8} />
+            </button>
+          </div>
+        ))}
+        {views && !small && (
           <div className={`nav-sub-wrap ${expanded ? 'open' : ''}`} inert={!expanded}>
           <div className="nav-sub">
             {views.filter(([view]) => can(...neededFor(page, view))).map(([view, name]) => (
@@ -209,7 +227,7 @@ export function Palette({ close, allServers, toggleTheme }) {
     settings.servers.forEach((other, i) => {
       if (i === settings.active) return;
       out.push({ label: `Switch to ${other.name}`, icon: LayoutGrid, run: () => selectServer(i) });
-      screens.forEach((s) => out.push({ label: `${other.name}: ${s.label}`, icon: s.icon, searchOnly: true, run: async () => { await selectServer(i); go(s.page, s.view); } }));
+      screens.forEach((s) => out.push({ label: `${other.name}: ${s.label}`, icon: s.icon, searchOnly: true, run: async () => { if (await selectServer(i)) go(s.page, s.view); } }));
     });
     EXTRA.filter((s) => !s.need || can(...s.need)).forEach((s) => out.push({ label: s.label, icon: s.icon, run: () => go(s.page) }));
     out.push({ label: 'All servers', icon: LayoutGrid, run: allServers });

@@ -1,7 +1,7 @@
 // A database's backups: make them on a schedule, and put one back.
-import { HardDriveDownload, RotateCcw } from 'lucide-react';
-import { invoke } from '../api.js';
-import { useApp, useLoad } from '../context.js';
+import { Download, HardDriveDownload, RotateCcw, Trash2 } from 'lucide-react';
+import { downloadBackup, invoke, web } from '../api.js';
+import { outcomes, useApp, useLoad } from '../context.js';
 import { size } from '../format.js';
 import Select from '../Select.jsx';
 import { Button, Card } from '../ui.jsx';
@@ -10,15 +10,35 @@ import { SkeletonRows } from '../loading.jsx';
 const EVERY = [['0', 'Off'], ['1', 'Every hour'], ['6', 'Every 6 hours'], ['12', 'Every 12 hours'], ['24', 'Every day'], ['168', 'Every week']];
 const KEEP = ['3', '7', '14', '30', '60'];
 
+/** Saves a backup to this computer, from the web panel. */
+export function useDownload(db) {
+  const { toast } = useApp();
+  return async (file) => {
+    try {
+      await downloadBackup(db, file);
+      outcomes.ok += 1;
+    } catch (e) {
+      outcomes.failed += 1;
+      toast(e, true);
+    }
+  };
+}
+
 export default function Backups({ db, reload }) {
   const { settings, save, call, ask, toast, can } = useApp();
   const editor = can('database_edit');
   const list = useLoad(() => invoke('db_backups', { db }), [db]);
+  const download = useDownload(db);
   const options = (values) => values.map(([value, label]) => ({ value, label }));
 
   const restore = async (backup) => {
     if (!(await ask(`Put ${db} back to ${new Date(backup.at * 1000).toLocaleString()}? What is in it now is backed up first. Stop the server before restoring.`, { confirm: 'Restore' }))) return;
     if (await call('db_restore', { db, file: backup.file })) { toast('Backup restored'); list.reload(); reload(); }
+  };
+
+  const remove = async (backup) => {
+    if (!(await ask(`Delete the backup of ${db} taken ${new Date(backup.at * 1000).toLocaleString()}? This cannot be undone.`, { confirm: 'Delete' }))) return;
+    if (await call('db_backup_delete', { db, file: backup.file })) { toast('Backup deleted'); list.reload(); }
   };
 
   return (
@@ -43,7 +63,11 @@ export default function Backups({ db, reload }) {
                 <td>{new Date(b.at * 1000).toLocaleString()}</td>
                 <td className="dim">{b.auto ? 'Automatic' : 'Manual'}</td>
                 <td className="right">{size(b.size)}</td>
-                <td className="right">{editor && <Button variant="ghost" icon={RotateCcw} busyLabel="Restoring" onClick={() => restore(b)}>Restore</Button>}</td>
+                <td className="right nowrap">{editor && <>
+                  {web && <Button variant="ghost" icon={Download} busyLabel="Downloading" onClick={() => download(b.file)}>Download</Button>}
+                  <Button variant="ghost" icon={RotateCcw} busyLabel="Restoring" onClick={() => restore(b)}>Restore</Button>
+                  {!b.auto && <Button variant="ghost" icon={Trash2} aria-label="Delete backup" title="Delete backup" onClick={() => remove(b)} />}
+                </>}</td>
               </tr>
             ))}
           </tbody></table>

@@ -1,9 +1,11 @@
 // The file viewer: a folder tree beside the open folder or file.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronRight, Copy, DatabaseZap, LayoutGrid, List, Download, File, FilePlus, Folder, FolderOpen, FolderPlus, Pencil, Save, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, Copy, DatabaseZap, LayoutGrid, List, Download, File, FileArchive, FilePlus, Folder, FolderInput, FolderOpen, FolderPlus, PackageOpen, Pencil, Save, Search, Trash2, Upload, X } from 'lucide-react';
 import { invoke } from '../api.js';
 import { useApp } from '../context.js';
+import { useUnsaved } from '../unsaved.js';
 import { size } from '../format.js';
+import { Modal } from '../pickers.jsx';
 import { Button } from '../ui.jsx';
 import { SkeletonRows } from '../loading.jsx';
 
@@ -26,10 +28,16 @@ export default function Manager() {
   const [dir, setDir] = useState('resources');
   const [open, setOpen] = useState(null); // { path, text, saved }
   const [mode, setMode] = useState(localStorage.getItem('dock5Files') ?? 'grid');
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState(null); // null while searching
+  const [moving, setMoving] = useState(null);
+  // Bumped after a change, so search results are looked up again.
+  const [changes, setChanges] = useState(0);
   const picker = useRef(null);
   const gutter = useRef(null);
   const parts = dir ? dir.split('/') : [];
   const dirty = open && open.text !== open.saved;
+  useUnsaved(dirty ? open.path : '');
 
   const fetch = useCallback(async (path) => {
     const entries = await invoke('fm_list', { path });
@@ -41,9 +49,17 @@ export default function Manager() {
     fetch('resources').catch(() => { setFolders((f) => ({ ...f, resources: [] })); setDir(''); });
   }, [fetch, toast]);
 
+  useEffect(() => {
+    if (!query.trim()) return undefined;
+    let live = true;
+    setFound(null);
+    const timer = setTimeout(() => invoke('fm_search', { text: query }).then((r) => live && setFound(r), (e) => { if (live) { setFound([]); toast(e, true); } }), 300);
+    return () => { live = false; clearTimeout(timer); };
+  }, [query, changes, toast]);
+
   const list = {
     data: folders[dir],
-    reload: () => { Object.keys(folders).forEach((path) => fetch(path).catch(() => setFolders(({ [path]: gone, ...rest }) => rest))); },
+    reload: () => { setChanges((n) => n + 1); Object.keys(folders).forEach((path) => fetch(path).catch(() => setFolders(({ [path]: gone, ...rest }) => rest))); },
   };
 
   const show = (next) => { setMode(next); localStorage.setItem('dock5Files', next); };
@@ -113,6 +129,28 @@ export default function Manager() {
     const db = await ask(`Run ${entry.name} against which database? It can overwrite existing tables.`, { choices: first.map((n) => ({ value: n, label: n })), confirm: 'Import' });
     if (db && (await call('fm_import', { db, path: join(dir, entry.name) }))) toast(`Imported into ${db}`);
   };
+  const move = async (entry, to) => {
+    setMoving(null);
+    if (await call('fm_rename', { from: join(dir, entry.name), to: join(to, entry.name) })) { toast(`Moved to ${to || server.name}`); list.reload(); }
+  };
+  const zip = async (entry) => {
+    if (await call('fm_zip', { path: join(dir, entry.name) })) { toast(`Made ${entry.name}.zip`); list.reload(); }
+  };
+  const unzip = async (entry) => {
+    const folder = await call('fm_unzip', { path: join(dir, entry.name) });
+    if (folder) { toast(`Unzipped into ${folder}`); list.reload(); }
+  };
+  const result = async (hit) => {
+    if (!(await leave())) return;
+    setOpen(null);
+    setQuery('');
+    if (hit.dir) { setDir(hit.path); await fetch(hit.path).catch((e) => toast(e, true)); return; }
+    const text = await call('fm_read', { path: hit.path });
+    const value = text === true ? '' : text;
+    setDir(parent(hit.path));
+    await fetch(parent(hit.path)).catch(() => {});
+    if (text !== undefined) setOpen({ path: hit.path, text: value, saved: value });
+  };
   const copy = async () => {
     try { await navigator.clipboard.writeText(open.text); toast('File copied'); } catch { toast('Select the text and copy it.', true); }
   };
@@ -120,6 +158,9 @@ export default function Manager() {
   const actionsFor = (entry) => (
     <>
       {/\.sql$/i.test(entry.name) && <button type="button" className="icon-btn" title="Import into the database" aria-label={`Import ${entry.name} into the database`} onClick={() => importSql(entry)}><DatabaseZap size={14} /></button>}
+      {/\.zip$/i.test(entry.name) && !entry.dir ? <button type="button" className="icon-btn" title="Unzip" aria-label={`Unzip ${entry.name}`} onClick={() => unzip(entry)}><PackageOpen size={14} /></button>
+        : <button type="button" className="icon-btn" title="Zip" aria-label={`Zip ${entry.name}`} onClick={() => zip(entry)}><FileArchive size={14} /></button>}
+      <button type="button" className="icon-btn" title="Move to…" aria-label={`Move ${entry.name}`} onClick={() => setMoving(entry)}><FolderInput size={14} /></button>
       {!entry.dir && <button type="button" className="icon-btn" title="Download" aria-label={`Download ${entry.name}`} onClick={() => download(entry)}><Download size={14} /></button>}
       <button type="button" className="icon-btn" title="Rename" aria-label={`Rename ${entry.name}`} onClick={() => rename(entry)}><Pencil size={14} /></button>
       <button type="button" className="icon-btn bad" title="Delete" aria-label={`Delete ${entry.name}`} onClick={() => remove(entry)}><Trash2 size={14} /></button>
@@ -158,6 +199,7 @@ export default function Manager() {
           <button type="button" className="icon-btn" title="Upload" aria-label="Upload" onClick={() => picker.current.click()}><Upload size={15} /></button>
           <input ref={picker} type="file" multiple hidden onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; upload(files); }} />
         </div>
+        <label className="pma-filter"><Search size={14} /><input value={query} onChange={async (e) => { const next = e.target.value; if (open) { if (!(await leave())) return; setOpen(null); } setQuery(next); }} placeholder="Find a file or folder" aria-label="Find a file or folder" /></label>
         {!folders[''] && <SkeletonRows rows={6} />}
         <ul role="tree" aria-label="Server files">{branch('', 0)}</ul>
       </aside>
@@ -184,7 +226,16 @@ export default function Manager() {
           </>}
         </div>
 
-        {open ? (
+        {query.trim() && !open ? (
+          <div className="listing">
+            {!found && <SkeletonRows rows={6} />}
+            <ul className="found">
+              {(found ?? []).map((hit) => <li key={hit.path}><button type="button" className="entry" onClick={() => result(hit)}>{hit.dir ? <Folder size={16} /> : <File size={16} />}{hit.path}</button></li>)}
+            </ul>
+            {found && !found.length && <p className="dim pad">Nothing is named like that.</p>}
+            {found?.length === 200 && <p className="dim pad">The first 200 are shown. Type more to narrow it down.</p>}
+          </div>
+        ) : open ? (
           <div className="code">
             <pre ref={gutter} aria-hidden="true">{Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</pre>
             <textarea spellCheck="false" wrap="off" value={open.text} aria-label={open.path}
@@ -215,7 +266,41 @@ export default function Manager() {
           </div>
         )}
       </section>
+      {moving && <MoveTo entry={moving} from={dir} root={server.name} close={() => setMoving(null)} done={(to) => move(moving, to)} />}
     </div>
+  );
+}
+
+/** Picks the folder to move something into. */
+function MoveTo({ entry, from, root, close, done }) {
+  const [at, setAt] = useState(from);
+  const [inside, setInside] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setInside(null);
+    invoke('fm_list', { path: at }).then((found) => live && setInside(found.filter((e) => e.dir)), () => live && setInside([]));
+    return () => { live = false; };
+  }, [at]);
+  const itself = join(from, entry.name);
+  // A folder cannot go into itself.
+  const choices = (inside ?? []).filter((e) => !(entry.dir && join(at, e.name) === itself));
+
+  return (
+    <Modal title={`Move ${entry.name}`} note="Open the folder it should go into" close={close} wide>
+      <ol className="trail">
+        <li><button type="button" onClick={() => setAt('')}>{root}</button></li>
+        {at.split('/').filter(Boolean).map((part, i, all) => <li key={i}><button type="button" onClick={() => setAt(all.slice(0, i + 1).join('/'))}>{part}</button></li>)}
+      </ol>
+      <div className="pick-list tall">
+        {!inside && <SkeletonRows rows={5} />}
+        {choices.map((e) => <button type="button" className="pick-item" key={e.name} onClick={() => setAt(join(at, e.name))}><Folder size={15} />{e.name}</button>)}
+        {inside && !choices.length && <p className="dim pad">No folders in here.</p>}
+      </div>
+      <div className="row end">
+        <button type="button" className="btn outline" onClick={close}>Cancel</button>
+        <button type="button" className="btn solid" disabled={at === from} onClick={() => done(at)}>Move here</button>
+      </div>
+    </Modal>
   );
 }
 

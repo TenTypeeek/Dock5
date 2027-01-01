@@ -39,11 +39,12 @@ pub fn need(cmd: &str, args: &Value) -> Need {
         }
         "fm_read" if is_config(args) => Any(&["files_view", "config"]),
         "fm_write" if is_config(args) => Any(&["files_edit", "config"]),
-        "fm_read" | "fm_download" | "fm_sizes" => Any(&["files_view"]),
-        "fm_write" | "fm_create" | "fm_rename" | "fm_delete" | "fm_upload" | "upload_logo" => Any(&["files_edit"]),
+        "fm_read" | "fm_download" | "fm_sizes" | "fm_search" => Any(&["files_view"]),
+        "fm_write" | "fm_create" | "fm_rename" | "fm_delete" | "fm_upload" | "fm_zip" | "fm_unzip" | "upload_logo" => Any(&["files_edit"]),
         // Reading only: free-form SQL can read files on the machine, so it counts as writing.
         "db_overview" | "db_list" | "db_tables" | "db_rows" | "db_backups" => Any(&["database_view", "database_edit"]),
         "db_query" | "db_update" | "db_delete" | "db_create" | "db_drop" | "db_import" | "db_import_text" | "db_backup" | "db_restore"
+        | "db_backup_delete" | "backup_file"
         | "fm_import" => Any(&["database_edit"]),
         "server_save" | "rotate_ports" | "clear_cache" | "set_dev" => Any(&["server_settings"]),
         "create_server" | "delete_server" => Any(&["servers"]),

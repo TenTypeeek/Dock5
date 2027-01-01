@@ -23,7 +23,8 @@ function signIn() {
 let selected = '';
 export const setSelected = (path) => { selected = path ?? ''; };
 
-async function request(path, body) {
+/** A signed-in request, answered only once it succeeds. */
+async function send(path, body) {
   for (;;) {
     const response = await fetch(path, {
       method: body === undefined ? 'GET' : 'POST',
@@ -35,10 +36,21 @@ async function request(path, body) {
       await signIn();
       continue;
     }
-    const data = await response.json();
-    if (!response.ok) throw data.error;
-    return data;
+    if (!response.ok) throw (await response.json()).error;
+    return response;
   }
+}
+
+const request = async (path, body) => (await send(path, body)).json();
+
+/** Web panel only: saves one database backup to the person's own computer. */
+export async function downloadBackup(db, file) {
+  const data = await (await send('/api/backup_file', { db, file })).blob();
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(data);
+  link.download = file;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
 export const invoke = web
