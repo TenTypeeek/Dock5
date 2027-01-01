@@ -1,6 +1,6 @@
 // The selected server's own page.
 import { useEffect, useState } from 'react';
-import { CircleHelp, Copy, FolderOpen, Shuffle, ShieldCheck } from 'lucide-react';
+import { BookOpen, Check, CircleHelp, Copy, FolderOpen, Shuffle, ShieldCheck } from 'lucide-react';
 import { invoke, listen } from '../api.js';
 import { outcomes, useApp, useLoad } from '../context.js';
 import { Bars } from '../charts.jsx';
@@ -11,10 +11,32 @@ import LoadMeter, { DiskWarning } from '../LoadMeter.jsx';
 import { Bone, SkeletonRows } from '../loading.jsx';
 import { Button, Empty, Page } from '../ui.jsx';
 
+/** What is left before players can join, until it is all done. */
+function FirstSteps({ registered, configured }) {
+  const { learn, register, can } = useApp();
+  const steps = [
+    ['Server created', true],
+    ['Register your txAdmin account', registered],
+    ['In txAdmin, enter your license key and pick a framework', configured],
+  ];
+  return (
+    <section className="tile full">
+      <span className="label">Finish setting up</span>
+      <ol className="timeline">{steps.map(([text, done], i) => <li key={text}><b>{done ? <Check size={16} /> : i + 1}</b><div><span className={done ? 'dim' : ''}>{text}</span></div></li>)}</ol>
+      <div className="row">
+        {!registered && can('control') && <Button variant="solid" icon={ShieldCheck} onClick={register}>Register server</Button>}
+        <Button icon={BookOpen} onClick={learn}>Explain it to me</Button>
+      </div>
+    </section>
+  );
+}
+
 export default function Home() {
   const { server, profiles, profilesReady, status, perf, history, call, ask, toast, reload, go, register, refreshProfiles, helpPorts, can } = useApp();
   const [setup, setSetup] = useState(null);
   const [feed, setFeed] = useState([]);
+  // Whether txAdmin has written the server's files; null until known.
+  const [configured, setConfigured] = useState(null);
   const key = `fx:${server?.path}`;
   const profile = profiles.find((p) => p.path === server?.path);
   const running = !!status.fxserver.running;
@@ -23,7 +45,8 @@ export default function Home() {
 
   useEffect(() => {
     invoke('txadmin_setup').then(setSetup).catch(() => setSetup(null));
-  }, [server?.path, status]);
+    if (can('files_view', 'config', 'sftp')) invoke('fm_list', { path: 'resources' }).then(() => setConfigured(true), () => setConfigured(false));
+  }, [server?.path, status, can]);
 
   useEffect(() => {
     setFeed([]);
@@ -73,6 +96,7 @@ export default function Home() {
 
       <div className="bento">
         <DiskWarning perf={perf} />
+        {configured === false && <FirstSteps registered={!!setup?.registered} configured={false} />}
         <section className="tile feature">
           <span className="tag">Players online</span>
           <strong>{value(profile?.online ? <Tween value={players.length} /> : '–')}{profile?.online && <small>of {profile.max}</small>}</strong>

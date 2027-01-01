@@ -584,3 +584,19 @@ details[open] > :not(summary) { animation: rise .25s ease both; }
 .window-buttons button { width: 46px; height: 100%; display: grid; place-items: center; color: var(--text); }
 .window-buttons button:hover { background: var(--soft); }
 .window-buttons button.close:hover { background: #c42b1c; color: #fff; }
+
+/* Learn and Store */
+.doc { display: flex; flex-direction: column; gap: 14px; max-width: 860px; line-height: 1.6; overflow-wrap: anywhere; }
+.doc ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.doc li { display: flex; gap: 10px; }
+.doc li.nested { margin-left: 28px; }
+.doc .mark { min-width: 18px; color: var(--dim); font-weight: 700; }
+.doc code { padding: 1px 6px; border-radius: 6px; background: var(--soft); }
+.link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.snippet { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--soft); }
+.snippet pre { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; font-size: 13px; }
+.reward { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.reward .snippet { margin: 0; }
+.grant { display: grid; grid-template-columns: 130px minmax(0, 1fr) 120px auto; gap: 8px; align-items: center; }
+@media (max-width: 560px) { .grant { grid-template-columns: minmax(0, 1fr) auto; } }
+.field small { font-size: 12px; }

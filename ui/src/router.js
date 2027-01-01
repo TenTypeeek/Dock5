@@ -9,12 +9,13 @@ const SERVER = [
   ['files', 'files', 'files'],
   ['files/users', 'files', 'access'],
   ['config', 'config', ''],
+  ['store', 'store', ''],
   ['settings', 'server', ''],
   ['ai', 'ai', ''],
   ['timeline', 'history', ''],
 ];
 /** Pages that belong to no server. */
-const APP = [['new-server', 'create'], ['updates', 'updates'], ['dock5-settings', 'settings'], ['app-settings', 'preferences'], ['account', 'account']];
+const APP = [['new-server', 'create'], ['updates', 'updates'], ['dock5-settings', 'settings'], ['app-settings', 'preferences'], ['account', 'account'], ['learn', 'learn']];
 
 const plain = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'server';
 
