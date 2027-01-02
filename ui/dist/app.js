@@ -171,12 +171,24 @@ Connect Tebex, make rewards and see purchases. The [Tebex store guide](TEBEX.md)
 - **Purchases** shows who is still waiting and why, and what was handed over lately.\r
 - The **owner** can change what one waiting purchase gives, or cancel it. The reward itself stays as it is.\r
 \r
+## Push to production\r
+\r
+Copies what you built on a development server to a production one. Open it on the development server. Only the owner can.\r
+\r
+- **Compare** lists what differs in \`resources\`. New and changed files are ticked. Files that are only on production are removed only if you tick them.\r
+- \`server.cfg\` and the players' data are never copied. For a new resource Dock5 can add its \`ensure\` line.\r
+- **Never push** keeps a file that should differ, such as a config with your live webhooks.\r
+- Tick a \`.sql\` file only if the resource needs new tables. The production database is backed up first.\r
+- **Undo** puts back the files from the last push. It does not undo SQL.\r
+\r
 ## Server settings\r
 \r
 - **Server type**: **Development** holds the server to 10 player slots, where custom clothing can be tried. **Production** gives it its earlier number back. A running server restarts.\r
 - The FXServer version, ports, Discord status, time zone, daily cache clearing and the slot limit.\r
+- **Restart after a crash** starts the server again if it stops without being stopped from Dock5. After 3 tries in 10 minutes it is left off.\r
+- **Full backups** keep the server's files and database together, by hand or every day or week. **Restore** backs up what is there first. The \`cache\` folder and linked folders are left out. Only the owner sees them.\r
 \r
-A useful setup is two servers: a development one to try things on, and a production one for players. Choose the type when you create each. They have separate files and databases, so nothing you try on one touches the other. Copy a resource over once it works.\r
+A useful setup is two servers: a development one to try things on, and a production one for players. Choose the type when you create each. They have separate files and databases, so nothing you try on one touches the other. When something works, use **Push to production**.\r
 \r
 ## AI access\r
 \r
