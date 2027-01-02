@@ -71,6 +71,8 @@ pub fn describe(app: &App, cmd: &str, a: &Value) -> Option<Change> {
         "full_backup" => ("server", "Made a full backup".into()),
         "full_restore" => ("server", "Restored a full backup".into()),
         "full_delete" => ("server", "Deleted a full backup".into()),
+        "push_apply" => ("files", "Pushed to production".into()),
+        "push_undo" => ("files", "Undid the last push".into()),
         "fx_terminate" => ("server", "Server terminated".into()),
         "clear_cache" => ("server", "Cleared the cache".into()),
         "system_update" => ("settings", "Started a Dock5 update".into()),

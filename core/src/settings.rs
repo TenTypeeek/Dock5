@@ -39,6 +39,8 @@ pub struct Server {
     pub autostart: bool,
     /// Start again when it stops without having been told to.
     pub restart_on_crash: bool,
+    /// Files and folders under `resources` that a push never touches on this server.
+    pub never_push: Vec<String>,
     /// The Discord status players show while on this server.
     pub presence: Presence,
     /// Time zone txAdmin runs in, such as Europe/Prague. Empty means the machine's.

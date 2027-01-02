@@ -2,8 +2,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, PanelLeft, Play, Plus,
-  ArrowUpCircle, BookOpen, Layers, ShoppingBag, OctagonX, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2,
-} from 'lucide-react';
+  ArrowUpCircle, BookOpen, Layers, ShoppingBag, OctagonX, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2, Rocket } from 'lucide-react';
 import { Activity } from './Activity.jsx';
 import { web } from './api.js';
 import { Avatar } from './SignIn.jsx';
@@ -22,6 +21,7 @@ export const PLACES = [
   { page: 'files', need: ['files_view', 'sftp'], label: 'Files', icon: FolderTree, views: [['files', 'File manager', FolderTree], ['access', 'SFTP users', KeyRound]] },
   { page: 'config', need: ['config', 'files_view'], label: 'Config', icon: FileCog },
   { page: 'store', need: ['config'], label: 'Store', icon: ShoppingBag },
+  { page: 'push', need: ['owner'], label: 'Push to production', icon: Rocket },
   { page: 'server', need: ['server_settings'], label: 'Server settings', icon: SlidersHorizontal },
   { page: 'ai', need: ['ai'], label: 'AI access', icon: Sparkles },
   { page: 'history', need: ['timeline'], label: 'Timeline', icon: History },

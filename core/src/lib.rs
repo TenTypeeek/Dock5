@@ -24,6 +24,7 @@ mod pickers;
 mod presence;
 mod ports;
 mod profile;
+mod push;
 mod services;
 mod settings;
 mod snapshots;
@@ -137,7 +138,7 @@ impl App {
             changes::record(self, change);
         }
         // Sent after failures too, so the progress bar never stays behind.
-        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "set_dev" | "db_restore" | "full_backup" | "full_restore" | "clear_cache" | "fx_terminate") {
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "set_dev" | "db_restore" | "full_backup" | "full_restore" | "push_apply" | "push_undo" | "clear_cache" | "fx_terminate") {
             (self.emit)("progress", Value::String("Done".into()));
         }
         result
@@ -236,6 +237,10 @@ impl App {
             "full_backup" => out(snapshots::create(self)?),
             "full_restore" => out(snapshots::restore(self, &arg::<String>(&a, "file")?)?),
             "full_delete" => out(snapshots::delete(self, &arg::<String>(&a, "file")?)?),
+            "push_compare" => out(push::compare(self, &arg::<String>(&a, "target")?)?),
+            "push_apply" => out(push::apply(self, &arg::<String>(&a, "target")?, arg(&a, "request")?)?),
+            "push_undo" => out(push::undo(self, &arg::<String>(&a, "target")?, arg(&a, "restart")?)?),
+            "push_ignore" => out(push::ignore(self, &arg::<String>(&a, "target")?, &arg::<String>(&a, "path")?, arg(&a, "on")?)?),
             "fx_terminate" => {
                 let server = store.get().server()?.clone();
                 out(terminate::terminate(self, &server)?)

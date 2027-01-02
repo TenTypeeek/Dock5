@@ -43,6 +43,7 @@ When it finishes it shows your panel's address and a **setup key**. Open the add
 | **Updates** | Move to a newer FXServer build, or update txAdmin on its own from its official releases. Running servers are restarted. |
 | **Terminate** | Force-closes everything belonging to a server, including copies left over from before. On Windows, servers also close whenever Dock5 does. |
 | **Backups** | Database backups on a schedule, with restore. |
+| **Push to production** | Compare a development server's resources with a live one, push what you tick, and undo the last push. `server.cfg` and player data stay. |
 | **Full backups** | A server's files and database in one zip, by hand or on a schedule, restored in one click. |
 | **Crash restart** | Optional, per server: a server that stops unexpectedly is started again, up to 3 times in 10 minutes. |
 | **Alerts** | A Discord webhook for crashes, a full disk, suspected attacks and failed backups. |

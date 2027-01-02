@@ -90,7 +90,7 @@ pub fn restore(app: &App, db: &str, file: &str) -> R<()> {
 }
 
 /// Empties the database first, so tables added since the backup do not stay behind.
-fn replace(settings: &Settings, db: &str, file: &Path) -> R<()> {
+pub(crate) fn replace(settings: &Settings, db: &str, file: &Path) -> R<()> {
     database::empty(settings, db)?;
     database::import_file(settings, db, file)
 }

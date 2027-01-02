@@ -10,6 +10,7 @@ const SERVER = [
   ['files/users', 'files', 'access'],
   ['config', 'config', ''],
   ['store', 'store', ''],
+  ['push', 'push', ''],
   ['settings', 'server', ''],
   ['ai', 'ai', ''],
   ['timeline', 'history', ''],

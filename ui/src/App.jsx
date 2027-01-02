@@ -29,9 +29,10 @@ import Settings from './pages/Settings.jsx';
 import ServerSettings from './pages/ServerSettings.jsx';
 import Learn from './pages/Learn.jsx';
 import Store from './pages/Store.jsx';
+import Push from './pages/Push.jsx';
 import Timeline from './Activity.jsx';
 
-const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config, updates: Updates, preferences: Preferences, store: Store, learn: Learn };
+const PAGES = { home: Home, database: Database, files: Files, console: Console, ai: Ai, create: NewServer, settings: Settings, server: ServerSettings, history: Timeline, account: Account, config: Config, updates: Updates, preferences: Preferences, store: Store, learn: Learn, push: Push };
 const SAMPLES = 90;
 const REFRESH = 5000;
 // Pages about Dock5 itself, which stay as they are when another server is selected.

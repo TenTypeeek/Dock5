@@ -369,7 +369,7 @@ pub fn fx_start_for(app: &App, server: &Server) -> R<()> {
         return Ok(());
     }
     if app.restoring.lock().unwrap().as_deref() == Some(server.path.as_str()) {
-        return Err(format!("{} is being restored. Start it when that is done.", server.name));
+        return Err(format!("{} is being changed by Dock5. Start it when that is done.", server.name));
     }
     let program = if server.build.is_empty() {
         PathBuf::from(&s.fxserver)
