@@ -17,6 +17,8 @@ pub struct Changes {
     autostart: bool,
     /// Absent leaves it as it is.
     #[serde(default)]
+    restart_on_crash: Option<bool>,
+    #[serde(default)]
     presence: Option<Presence>,
     #[serde(default)]
     timezone: Option<String>,
@@ -93,6 +95,9 @@ pub fn save(app: &App, path: &str, changes: Changes) -> R<bool> {
         server.txa_port = changes.txa_port;
         server.max_slots = changes.max_slots;
         server.autostart = changes.autostart;
+        if let Some(on) = changes.restart_on_crash {
+            server.restart_on_crash = on;
+        }
         if let Some(zone) = &changes.timezone {
             server.timezone = zone.clone();
         }
@@ -138,6 +143,7 @@ pub fn rotate_ports(app: &App) -> R<(u16, u16)> {
         txa_port,
         max_slots: server.max_slots,
         autostart: server.autostart,
+        restart_on_crash: None,
         presence: None,
         timezone: None,
         cache_hour: None,

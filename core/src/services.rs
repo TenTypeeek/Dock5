@@ -67,6 +67,11 @@ impl Services {
         procs.get_mut(name).is_some_and(|p| !matches!(p.child.try_wait(), Ok(None)))
     }
 
+    /// Adds a line of Dock5's own to a log.
+    pub fn note(&self, emit: &Emit, name: &str, line: &str) {
+        push(&self.logs, emit, name, format!("[Dock5] {line}"));
+    }
+
     fn spawn(&self, emit: &Emit, name: &str, mut cmd: Command) -> R<()> {
         let mut child = cmd
             .stdin(Stdio::piped())
@@ -89,14 +94,7 @@ impl Services {
                 while reader.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
                     let line = clean(&String::from_utf8_lossy(&buf));
                     buf.clear();
-                    let mut all = logs.lock().unwrap();
-                    let q = all.entry(name.clone()).or_default();
-                    q.push_back(line.clone());
-                    if q.len() > LOG_LIMIT {
-                        q.pop_front();
-                    }
-                    drop(all);
-                    emit("log", json!({ "service": name, "line": line }));
+                    push(&logs, &emit, &name, line);
                 }
             });
         }
@@ -136,6 +134,17 @@ impl Services {
             .ok_or("The server is not running.")?;
         writeln!(pipe, "{text}").and_then(|_| pipe.flush()).map_err(err)
     }
+}
+
+fn push(logs: &Mutex<HashMap<String, VecDeque<String>>>, emit: &Emit, name: &str, line: String) {
+    let mut all = logs.lock().unwrap();
+    let q = all.entry(name.to_string()).or_default();
+    q.push_back(line.clone());
+    if q.len() > LOG_LIMIT {
+        q.pop_front();
+    }
+    drop(all);
+    emit("log", json!({ "service": name, "line": line }));
 }
 
 /// Removes ANSI colour codes and FiveM's ^0-^9 colour markers.
@@ -358,6 +367,9 @@ pub fn fx_start_for(app: &App, server: &Server) -> R<()> {
     let key = server.key();
     if app.services.running(&key) {
         return Ok(());
+    }
+    if app.restoring.lock().unwrap().as_deref() == Some(server.path.as_str()) {
+        return Err(format!("{} is being restored. Start it when that is done.", server.name));
     }
     let program = if server.build.is_empty() {
         PathBuf::from(&s.fxserver)

@@ -26,6 +26,7 @@ mod ports;
 mod profile;
 mod services;
 mod settings;
+mod snapshots;
 mod shield;
 mod setup;
 mod tebex;
@@ -84,6 +85,10 @@ pub struct App {
     pub(crate) history: Mutex<()>,
     /// When a failed backup was last reported.
     pub(crate) backup_alert: Mutex<u64>,
+    /// Held while a full backup is made, restored or deleted.
+    pub(crate) full: Mutex<snapshots::Failed>,
+    /// The server whose folders are being restored, which must not be started.
+    pub(crate) restoring: Mutex<Option<String>>,
 }
 
 fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> R<T> {
@@ -113,6 +118,8 @@ impl App {
             job: Mutex::new(()),
             history: Mutex::new(()),
             backup_alert: Mutex::new(0),
+            full: Default::default(),
+            restoring: Mutex::new(None),
         };
         let _ = setup::adopt_txadmin(&app);
         // People with accounts expect to connect without anyone opening the panel first.
@@ -130,7 +137,7 @@ impl App {
             changes::record(self, change);
         }
         // Sent after failures too, so the progress bar never stays behind.
-        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "set_dev" | "db_restore" | "clear_cache" | "fx_terminate") {
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "set_dev" | "db_restore" | "full_backup" | "full_restore" | "clear_cache" | "fx_terminate") {
             (self.emit)("progress", Value::String("Done".into()));
         }
         result
@@ -225,6 +232,10 @@ impl App {
             "db_backups" => out(backups::list(self, &arg::<String>(&a, "db")?)),
             "db_backup_delete" => out(backups::delete(self, &arg::<String>(&a, "db")?, &arg::<String>(&a, "file")?)?),
             "db_restore" => out(backups::restore(self, &arg::<String>(&a, "db")?, &arg::<String>(&a, "file")?)?),
+            "full_backups" => out(snapshots::list(self)?),
+            "full_backup" => out(snapshots::create(self)?),
+            "full_restore" => out(snapshots::restore(self, &arg::<String>(&a, "file")?)?),
+            "full_delete" => out(snapshots::delete(self, &arg::<String>(&a, "file")?)?),
             "fx_terminate" => {
                 let server = store.get().server()?.clone();
                 out(terminate::terminate(self, &server)?)

@@ -37,6 +37,8 @@ pub struct Server {
     pub live_slots: u16,
     /// Start with Dock5.
     pub autostart: bool,
+    /// Start again when it stops without having been told to.
+    pub restart_on_crash: bool,
     /// The Discord status players show while on this server.
     pub presence: Presence,
     /// Time zone txAdmin runs in, such as Europe/Prague. Empty means the machine's.
@@ -109,6 +111,10 @@ pub struct Settings {
     pub backup_hours: u32,
     /// Automatic backups kept for each database.
     pub backup_keep: u32,
+    /// Hours between automatic full backups; 0 turns them off.
+    pub full_backup_hours: u32,
+    /// Automatic full backups kept for each server.
+    pub full_backup_keep: u32,
     /// Install newer Dock5 releases when nothing is happening.
     pub auto_update: bool,
 }
@@ -134,6 +140,8 @@ impl Default for Settings {
             webhook: String::new(),
             backup_hours: 0,
             backup_keep: 7,
+            full_backup_hours: 0,
+            full_backup_keep: 3,
             auto_update: true,
         }
     }

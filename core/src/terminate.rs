@@ -35,7 +35,11 @@ pub fn terminate(app: &App, server: &Server) -> R<usize> {
     }
     app.store.set(s)?;
     services::stop_key(app, &server.key());
+    end_leftovers(server)
+}
 
+/// Ends whatever is still running for a server and reports how many processes that was.
+pub fn end_leftovers(server: &Server) -> R<usize> {
     let left = processes(&server.path);
     let system = {
         let mut system = System::new();

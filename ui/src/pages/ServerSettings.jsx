@@ -9,8 +9,9 @@ import { LogoPicker } from '../ServerLogo.jsx';
 import { Button, Card, Chip, Empty, Page, Segmented } from '../ui.jsx';
 import { TYPES, typeNote } from '../types.js';
 import { showServers } from './Settings.jsx';
+import FullBackups from './FullBackups.jsx';
 
-const fields = (s) => ({ name: s.name, build: s.build ?? '', port: s.port, txa_port: s.txa_port, max_slots: s.max_slots ?? 0, autostart: !!s.autostart,
+const fields = (s) => ({ name: s.name, build: s.build ?? '', port: s.port, txa_port: s.txa_port, max_slots: s.max_slots ?? 0, autostart: !!s.autostart, restart_on_crash: !!s.restart_on_crash,
   timezone: s.timezone ?? '', cache_hour: s.cache_hour ?? -1,
   presence: { off: false, text: '', app_id: '', image: '', button: '', link: '', ...s.presence } });
 
@@ -77,6 +78,8 @@ function Form({ server }) {
           <label className="field">Name<input value={form.name} maxLength={48} onChange={set('name')} /></label>
           <label className="choice"><input type="checkbox" checked={form.autostart} onChange={(e) => setForm((f) => ({ ...f, autostart: e.target.checked }))} />
             <span><b>Start with Dock5</b><small>Starts this server whenever Dock5 or its service starts.</small></span></label>
+          <label className="choice"><input type="checkbox" checked={form.restart_on_crash} onChange={(e) => setForm((f) => ({ ...f, restart_on_crash: e.target.checked }))} />
+            <span><b>Restart after a crash</b><small>Starts it again if it stops without being stopped from Dock5. After 3 tries in 10 minutes it is left off.</small></span></label>
         </Card>
         <Card title="Server type">
           <Segmented options={TYPES} value={server.dev ? 'dev' : 'live'} onChange={switchType} />
@@ -133,6 +136,7 @@ function Form({ server }) {
             if (await call('clear_cache')) toast('Cache cleared');
           }}>Clear now</Button></div>
         </Card>
+        {owner && <FullBackups server={server} />}
         {owner && <Card title="Remove or delete">
           <p className="dim small">Taking a server off the list keeps its files. Deleting it is done from the same place, under Dock5 settings.</p>
           <div><Button icon={Trash2} onClick={() => { showServers(); go('settings'); }}>Go to remove or delete</Button></div>
