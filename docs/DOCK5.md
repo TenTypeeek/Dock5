@@ -53,6 +53,10 @@ Copies what you built on a development server to a production one. Open it on th
 
 A useful setup is two servers: a development one to try things on, and a production one for players. Choose the type when you create each. They have separate files and databases, so nothing you try on one touches the other. When something works, use **Push to production**.
 
+## Backups
+
+Every backup in one place, including those of servers and databases you deleted. **Restore** puts one back, **Bring back** lists a deleted server again with its files and database, and **Load** creates a database that is gone. The desktop app can open the folder; the web panel can download. Only the owner sees it.
+
 ## AI access
 
 Lets an AI assistant look at your servers and help. Switch it on, then copy the connection details into your assistant. It can only read until you allow changes.

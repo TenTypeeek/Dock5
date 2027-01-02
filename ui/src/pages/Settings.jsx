@@ -46,12 +46,13 @@ export default function Settings() {
     const active = settings.active > index ? settings.active - 1 : Math.min(settings.active, settings.servers.length - 2);
     await save({ servers: settings.servers.filter((_, i) => i !== index), active: Math.max(0, active) });
   };
-  const erase = async ({ name, path }) => {
+  const [keep, setKeep] = useState(true);
+  const erase = async ({ name, path, listed }) => {
     const folder = lastPart(path);
-    const typed = await ask(`Delete "${name}" permanently?\n\nThis stops it and erases the folder\n${path}\nand its database. The database is backed up first; the files are not. A folder you added yourself keeps its files and database.\n\nType ${folder} to confirm.`, { input: '', confirm: 'Delete forever' });
+    const typed = await ask(`Delete "${name}" permanently?\n\nThis stops it and erases the folder\n${path}\nand its database. ${keep && listed ? 'A full backup is kept first, so you can bring it back under Backups.' : 'The database is backed up first; the files are not.'} A folder you added yourself keeps its files and database.\n\nType ${folder} to confirm.`, { input: '', confirm: 'Delete forever' });
     if (typed === null) return;
     if (typed.trim() !== folder) return toast('The name did not match, so nothing was deleted.', true);
-    const message = await call('delete_server', { path });
+    const message = await call('delete_server', { path, keep: keep && listed });
     if (message) { toast(message); await reload(); folders.reload(); }
   };
 
@@ -103,6 +104,8 @@ export default function Settings() {
           </div>
         ))}
         {folders.data && !folders.data.length && <p className="dim">No servers yet.</p>}
+        <label className="choice"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+          <span><b>Keep a full backup when deleting</b><small>Files and database, so a listed server can be brought back under Backups.</small></span></label>
       </Card>
       </div>
     </Page>

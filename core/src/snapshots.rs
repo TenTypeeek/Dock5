@@ -1,7 +1,8 @@
 //! Full backups: a server's folders and its database in one zip, and putting one back.
 
-use crate::settings::{Server, Settings};
-use crate::{alerts, database, err, services, terminate, App, R};
+use crate::settings::{Owned, Server, Settings};
+use crate::{alerts, config, database, err, services, setup, terminate, App, R};
+use mysql::prelude::Queryable;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -22,15 +23,18 @@ struct Manifest {
     folders: Vec<PathBuf>,
     /// The database in `database.sql`, empty when there is none.
     db: String,
+    /// The server's settings, to list it again if it was deleted.
+    #[serde(default)]
+    server: Option<Server>,
 }
 
 #[derive(Serialize, Debug)]
 pub struct Snapshot {
-    file: String,
-    at: u64,
-    size: u64,
+    pub file: String,
+    pub at: u64,
+    pub size: u64,
     /// Made by the schedule; only these are ever removed again.
-    auto: bool,
+    pub auto: bool,
 }
 
 #[derive(Serialize)]
@@ -153,7 +157,7 @@ fn dump(app: &App, settings: &Settings, server: &Server, scratch: &Path) -> R<Pa
 }
 
 /// The caller holds `app.full`.
-fn make(app: &App, server: &Server, auto: bool, progress: bool) -> R<()> {
+pub(crate) fn make(app: &App, server: &Server, auto: bool, progress: bool) -> R<()> {
     let say = |text: &str| {
         if progress {
             (app.emit)("progress", text.into());
@@ -169,7 +173,7 @@ fn make(app: &App, server: &Server, auto: bool, progress: bool) -> R<()> {
         say("Backing up the database");
         let sql = if server.db.is_empty() { None } else { Some(dump(app, &s, server, &scratch)?) };
         say("Backing up the files. A large server takes a while");
-        let manifest = Manifest { folders: folders(server), db: server.db.clone() };
+        let manifest = Manifest { folders: folders(server), db: server.db.clone(), server: Some(server.clone()) };
         if manifest.folders.iter().any(|f| dir.starts_with(f)) {
             return Err("Dock5's backups are inside this server's folder, so it cannot be backed up.".to_string());
         }
@@ -367,8 +371,9 @@ fn put_back(app: &App, s: &Settings, server: &Server, manifest: &Manifest, zip: 
         }
     };
     clear();
-    if let Some(old) = targets.iter().map(|t| beside(t, ".dock5-old")).find(|o| o.exists()) {
-        return Err(format!("{} is left from an earlier restore. Check it, then move it away.", old.display()));
+    // One left from an earlier restore is kept under another name, out of the way.
+    for old in targets.iter().map(|t| beside(t, ".dock5-old")).filter(|o| o.exists()) {
+        fs::rename(&old, beside(&old, &format!("-{}", now()))).map_err(err)?;
     }
     let result = (|| {
         fs::create_dir_all(&scratch).map_err(err)?;
@@ -406,6 +411,152 @@ fn put_back(app: &App, s: &Settings, server: &Server, manifest: &Manifest, zip: 
     result
 }
 
+/// The listed server a backup is of, if it is still there.
+pub(crate) fn owner(app: &App, file: &str) -> Option<Server> {
+    let (of, ..) = parse(file)?;
+    app.store.get().servers.into_iter().find(|s| id(s) == of)
+}
+
+fn open(file: &Path) -> R<(ZipArchive<File>, Manifest)> {
+    let mut zip = ZipArchive::new(File::open(file).map_err(err)?).map_err(|_| "That backup is damaged, so nothing was changed.".to_string())?;
+    let manifest = read_manifest(&mut zip)?;
+    Ok((zip, manifest))
+}
+
+fn folder_name(path: &Path) -> String {
+    path.file_name().map_or_else(|| "Server".into(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Every full backup: the server if it is still listed, its name, and the file.
+pub(crate) fn all(app: &App) -> Vec<(Option<Server>, String, Snapshot)> {
+    let servers = app.store.get().servers;
+    fs::read_dir(dir(app))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let file = e.file_name().into_string().ok()?;
+            let (of, at, auto) = parse(&file)?;
+            let server = servers.iter().find(|s| id(s) == of).cloned();
+            let name = match &server {
+                Some(server) => server.name.clone(),
+                // Gone, so the name comes from inside the backup.
+                None => match open(&e.path()) {
+                    Ok((_, m)) => m.server.map(|s| s.name).unwrap_or_else(|| m.folders.first().map_or_else(|| "Server".into(), |f| folder_name(f))),
+                    Err(_) => "Damaged backup".into(),
+                },
+            };
+            Some((server, name, Snapshot { at, auto, size: e.metadata().map_or(0, |m| m.len()), file }))
+        })
+        .collect()
+}
+
+fn missing(folder: &Path) -> bool {
+    !folder.exists() || fs::read_dir(folder).is_ok_and(|mut d| d.next().is_none())
+}
+
+/// Brings back a server that was deleted or taken off the list. Folders and a
+/// database that are still there are left as they are.
+pub(crate) fn revive(app: &App, file: &str) -> R<String> {
+    let _job = app.job.lock().unwrap();
+    let _full = app.full.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut zip, manifest) = open(&dir(app).join(file))?;
+    let home = manifest.folders.first().ok_or("That backup is damaged, so nothing was changed.")?.clone();
+    let mut s = app.store.get();
+    let mut server = manifest.server.clone().unwrap_or_else(|| Server {
+        name: folder_name(&home),
+        path: home.to_string_lossy().into_owned(),
+        db: manifest.db.clone(),
+        txadmin: true,
+        ..Server::default()
+    });
+    if s.servers.iter().any(|x| x.path == server.path) {
+        return Err("A server in that folder is already listed.".into());
+    }
+
+    let scratch = dir(app).join("restore");
+    let sql = scratch.join(DATABASE);
+    let _ = fs::remove_dir_all(&scratch);
+    fs::create_dir_all(&scratch).map_err(err)?;
+    let wanted: Vec<bool> = manifest.folders.iter().map(|f| missing(f)).collect();
+    // A folder that is still there is unpacked into the scratch folder and thrown away.
+    let staged: Vec<PathBuf> = manifest
+        .folders
+        .iter()
+        .zip(&wanted)
+        .enumerate()
+        .map(|(i, (folder, wanted))| if *wanted { beside(folder, ".dock5-restore") } else { scratch.join(i.to_string()) })
+        .collect();
+    let placed = unpack(&mut zip, &staged, &sql).and_then(|()| {
+        for ((folder, staged), wanted) in manifest.folders.iter().zip(&staged).zip(&wanted) {
+            if *wanted && staged.exists() {
+                let _ = fs::remove_dir(folder);
+                fs::create_dir_all(folder.parent().unwrap_or(folder)).map_err(err)?;
+                fs::rename(staged, folder).map_err(err)?;
+            }
+        }
+        Ok(())
+    });
+    for folder in &staged {
+        let _ = fs::remove_dir_all(folder);
+    }
+    placed.inspect_err(|_| {
+        let _ = fs::remove_dir_all(&scratch);
+    })?;
+
+    // Another server may have taken its name or ports since.
+    let base = server.name.clone();
+    for n in 2.. {
+        if !s.servers.iter().any(|x| x.name.eq_ignore_ascii_case(&server.name)) {
+            break;
+        }
+        server.name = format!("{base} {n}");
+    }
+    let claimed = s.claimed_ports();
+    if server.port == 0 || claimed.contains(&server.port) || claimed.contains(&server.txa_port) {
+        (server.port, server.txa_port) = setup::random_server_ports(&s)?;
+        if let Ok(root) = server.root() {
+            let file = root.join("server.cfg");
+            if let Ok(cfg) = fs::read_to_string(&file) {
+                fs::write(file, config::move_endpoints(&cfg, server.port)).map_err(err)?;
+            }
+        }
+    }
+    if s.db_shared {
+        server.db_port = 0;
+    } else if server.db_port != 0 && claimed.contains(&server.db_port) {
+        server.db_port = setup::free_database_port(&s)?;
+    }
+    server.autostart = false;
+    s.servers.push(server.clone());
+    s.active = s.servers.len() - 1;
+    app.store.set(s)?;
+
+    let loaded = (|| {
+        if server.db.is_empty() || !sql.is_file() {
+            return Ok(());
+        }
+        let settings = app.store.get();
+        let port = settings.db_port_for(&server);
+        services::start_database_at(app, port)?;
+        let existing: Vec<String> = database::connect(&settings.on(port), None)?.query("SHOW DATABASES").map_err(err)?;
+        if existing.iter().any(|d| d.eq_ignore_ascii_case(&server.db)) {
+            return Ok(());
+        }
+        database::create_database(&settings.on(port), &server.db)?;
+        // Dock5's own database again, so deleting the server takes it along.
+        if server.data.is_empty() {
+            let mut s = app.store.get();
+            s.owned.push(Owned { db: server.db.clone(), path: server.path.clone(), port: server.db_port });
+            app.store.set(s)?;
+        }
+        database::import_file(&settings.on(port), &server.db, &sql)
+    })();
+    let _ = fs::remove_dir_all(&scratch);
+    loaded.map_err(|e: String| format!("{} is back, but its database could not be loaded. {e}", server.name))?;
+    Ok(format!("{} is back on the list.", server.name))
+}
+
 /// Which failures wait an hour before another scheduled try.
 pub type Failed = HashMap<String, u64>;
 
@@ -434,7 +585,7 @@ mod tests {
         link(&outside, &server.join("resources").join("linked"));
 
         let zip = root.join("a.zip");
-        write_zip(&zip, &Manifest { folders: vec![server.clone()], db: String::new() }, None).unwrap();
+        write_zip(&zip, &Manifest { folders: vec![server.clone()], db: String::new(), server: None }, None).unwrap();
         fs::write(server.join("server.cfg"), "new").unwrap();
         fs::write(server.join("added.lua"), "x").unwrap();
 

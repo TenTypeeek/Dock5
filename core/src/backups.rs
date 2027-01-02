@@ -10,11 +10,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize, Debug)]
 pub struct Backup {
-    file: String,
-    at: u64,
-    size: u64,
+    pub file: String,
+    pub at: u64,
+    pub size: u64,
     /// Made by the schedule; only these are ever removed again.
-    auto: bool,
+    pub auto: bool,
 }
 
 /// `<database>-<seconds>[-auto].sql`
@@ -55,6 +55,20 @@ pub fn renamed(app: &App, from: &str, to: &str, all: &[String]) {
     }
 }
 
+/// Every database backup, with the database name as it appears in the file.
+pub fn all(app: &App) -> Vec<(String, Backup)> {
+    fs::read_dir(app.store.dir.join("backups"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let file = e.file_name().into_string().ok()?;
+            let (of, at, auto) = parse(&file)?;
+            Some((of.to_string(), Backup { at, auto, size: e.metadata().map_or(0, |m| m.len()), file }))
+        })
+        .collect()
+}
+
 /// Where a backup is. Only a name from the list, so no other file can be asked for.
 pub fn path(app: &App, db: &str, file: &str) -> R<PathBuf> {
     if !list(app, db).iter().any(|b| b.file == file) {
@@ -76,16 +90,36 @@ pub fn delete(app: &App, db: &str, file: &str) -> R<()> {
 /// saved first, and put back if the chosen backup cannot be loaded.
 pub fn restore(app: &App, db: &str, file: &str) -> R<()> {
     let _job = app.job.lock().unwrap();
+    restore_at(app, app.store.get().active_db().db_port, db, file)
+}
+
+/// Like `restore`, on a given database server. The caller holds `app.job`.
+pub(crate) fn restore_at(app: &App, port: u16, db: &str, file: &str) -> R<()> {
     let from = path(app, db, file)?;
     // Checked before anything is removed, so half a file never replaces a whole database.
     if !complete(&from)? {
         return Err("That backup is unfinished or damaged, so nothing was changed.".into());
     }
-    let settings = app.store.get().active_db();
+    services::start_database_at(app, port)?;
+    let settings = app.store.get().on(port);
     let before = PathBuf::from(database::backup(&settings, &app.store.dir, db.to_string())?);
     replace(&settings, db, &from).map_err(|error| match replace(&settings, db, &before) {
         Ok(()) => format!("The backup could not be loaded, so the database was put back as it was. {error}"),
         Err(_) => format!("The backup could not be loaded. What was there before is the newest backup in the list. {error}"),
+    })
+}
+
+/// Makes a database that is no longer there and loads a backup into it.
+pub(crate) fn create_from(app: &App, port: u16, db: &str, file: &str) -> R<()> {
+    let from = path(app, db, file)?;
+    if !complete(&from)? {
+        return Err("That backup is unfinished or damaged, so nothing was changed.".into());
+    }
+    let settings = app.store.get().on(port);
+    database::create_database(&settings, db)?;
+    database::import_file(&settings, db, &from).inspect_err(|_| {
+        // Made just now, so nothing of anyone's goes with it.
+        let _ = database::empty(&settings, db);
     })
 }
 

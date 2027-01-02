@@ -11,7 +11,7 @@ const EVERY = [['0', 'Off'], ['24', 'Every day'], ['168', 'Every week']];
 const KEEP = ['1', '3', '7', '14'];
 
 export default function FullBackups({ server }) {
-  const { settings, save, call, ask, toast, status } = useApp();
+  const { settings, save, call, ask, toast, status, go } = useApp();
   const list = useLoad(() => invoke('full_backups'), [server.path]);
   const options = (values) => values.map(([value, label]) => ({ value, label }));
   const when = (backup) => new Date(backup.at * 1000).toLocaleString();
@@ -57,7 +57,7 @@ export default function FullBackups({ server }) {
           </tbody></table>
         </div>
       )}
-      {list.data && <p className="dim small path">Saved in {list.data.folder}</p>}
+      <div><Button variant="ghost" onClick={() => go('library')}>See every backup</Button></div>
     </Card>
   );
 }

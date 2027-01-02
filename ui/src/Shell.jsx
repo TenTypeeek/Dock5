@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ChevronRight, ChevronsUpDown, Database, ExternalLink, FolderTree, History, House, KeyRound, LayoutGrid, PanelLeft, Play, Plus,
-  ArrowUpCircle, BookOpen, Layers, ShoppingBag, OctagonX, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2, Rocket } from 'lucide-react';
+  ArrowUpCircle, BookOpen, Layers, ShoppingBag, OctagonX, Paintbrush, CircleUser, FileCog, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, Square, SquareTerminal, Sun, Table2, Rocket, Archive } from 'lucide-react';
 import { Activity } from './Activity.jsx';
 import { web } from './api.js';
 import { Avatar } from './SignIn.jsx';
@@ -26,7 +26,7 @@ export const PLACES = [
   { page: 'ai', need: ['ai'], label: 'AI access', icon: Sparkles },
   { page: 'history', need: ['timeline'], label: 'Timeline', icon: History },
 ];
-const EXTRA = [{ page: 'learn', label: 'Learn', icon: BookOpen }, { page: 'create', need: ['servers'], label: 'New server', icon: Plus }, { page: 'updates', need: ['updates'], label: 'Updates', icon: ArrowUpCircle }, { page: 'settings', need: ['owner'], label: 'Dock5 settings', icon: Settings }, { page: 'preferences', label: 'App settings', icon: Paintbrush }, ...(web ? [{ page: 'account', label: 'Account', icon: CircleUser }] : [])];
+const EXTRA = [{ page: 'learn', label: 'Learn', icon: BookOpen }, { page: 'library', need: ['owner'], label: 'Backups', icon: Archive }, { page: 'create', need: ['servers'], label: 'New server', icon: Plus }, { page: 'updates', need: ['updates'], label: 'Updates', icon: ArrowUpCircle }, { page: 'settings', need: ['owner'], label: 'Dock5 settings', icon: Settings }, { page: 'preferences', label: 'App settings', icon: Paintbrush }, ...(web ? [{ page: 'account', label: 'Account', icon: CircleUser }] : [])];
 
 /** The permissions a screen takes; any one of them is enough. */
 export function neededFor(page, view) {

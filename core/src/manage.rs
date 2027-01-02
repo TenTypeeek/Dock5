@@ -84,7 +84,7 @@ fn own_database(s: &Settings, server: Option<&Server>, folder: &str, inside_serv
     (!shared && !system.contains(&db.to_lowercase().as_str())).then_some(db)
 }
 
-pub fn delete(app: &App, path: String) -> R<String> {
+pub fn delete(app: &App, path: String, keep_backup: bool) -> R<String> {
     let _job = app.job.lock().unwrap();
     let s = app.store.get();
     let server = s.servers.iter().find(|x| x.path == path).cloned();
@@ -97,6 +97,13 @@ pub fn delete(app: &App, path: String) -> R<String> {
 
     let key = server.as_ref().map(Server::key).unwrap_or_else(|| format!("fx:{path}"));
     services::stop_key(app, &key);
+
+    if let Some(server) = server.as_ref().filter(|_| keep_backup) {
+        (app.emit)("progress", "Keeping a full backup first".into());
+        let _full = app.full.lock().unwrap_or_else(|e| e.into_inner());
+        crate::snapshots::make(app, server, false, true)
+            .map_err(|e| format!("Not deleted, as the backup failed. Untick keeping one to delete anyway. {e}"))?;
+    }
 
     // Back up before anything is removed, so a failure here leaves everything in place.
     let db = own_database(&s, server.as_ref(), &folder, inside_servers);
@@ -128,7 +135,8 @@ pub fn delete(app: &App, path: String) -> R<String> {
     }
     crate::dbadmin::retire_instance(app, db_port);
     Ok(match backup {
-        Some(file) => format!("Server deleted. Its database was backed up to {file}"),
+        _ if keep_backup && server.is_some() => "Server deleted. You can bring it back under Backups.".into(),
+        Some(_) => "Server deleted. Its database is still under Backups.".into(),
         None => "Server deleted.".into(),
     })
 }

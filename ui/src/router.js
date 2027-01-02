@@ -16,7 +16,7 @@ const SERVER = [
   ['timeline', 'history', ''],
 ];
 /** Pages that belong to no server. */
-const APP = [['new-server', 'create'], ['updates', 'updates'], ['dock5-settings', 'settings'], ['app-settings', 'preferences'], ['account', 'account'], ['learn', 'learn']];
+const APP = [['new-server', 'create'], ['updates', 'updates'], ['dock5-settings', 'settings'], ['app-settings', 'preferences'], ['account', 'account'], ['learn', 'learn'], ['backups', 'library']];
 
 const plain = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'server';
 

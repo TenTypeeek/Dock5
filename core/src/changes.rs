@@ -73,6 +73,8 @@ pub fn describe(app: &App, cmd: &str, a: &Value) -> Option<Change> {
         "full_delete" => ("server", "Deleted a full backup".into()),
         "push_apply" => ("files", "Pushed to production".into()),
         "push_undo" => ("files", "Undid the last push".into()),
+        "library_load" => ("database", "Loaded a backup".into()),
+        "library_delete" => ("database", "Deleted a backup".into()),
         "fx_terminate" => ("server", "Server terminated".into()),
         "clear_cache" => ("server", "Cleared the cache".into()),
         "system_update" => ("settings", "Started a Dock5 update".into()),

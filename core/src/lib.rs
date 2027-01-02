@@ -12,6 +12,7 @@ mod config;
 mod database;
 mod dbadmin;
 mod download;
+mod library;
 mod explorer;
 mod files;
 mod manage;
@@ -138,7 +139,7 @@ impl App {
             changes::record(self, change);
         }
         // Sent after failures too, so the progress bar never stays behind.
-        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "set_dev" | "db_restore" | "full_backup" | "full_restore" | "push_apply" | "push_undo" | "clear_cache" | "fx_terminate") {
+        if matches!(cmd, "install_mariadb" | "install_fxserver" | "create_server" | "fivem_mcp_install" | "server_save" | "update_artifacts" | "update_txadmin" | "set_dev" | "db_restore" | "full_backup" | "full_restore" | "push_apply" | "push_undo" | "library_load" | "delete_server" | "clear_cache" | "fx_terminate") {
             (self.emit)("progress", Value::String("Done".into()));
         }
         result
@@ -149,13 +150,18 @@ impl App {
         backups::path(self, db, file)
     }
 
+    /// Any backup's place on disk, for the web panel to send to the browser.
+    pub fn library_path(&self, file: &str) -> R<std::path::PathBuf> {
+        library::path(self, file)
+    }
+
     /// Like `invoke`, for a caller that says which server it means.
     pub fn invoke_for(&self, server: &str, cmd: &str, a: Value) -> R<Value> {
         // These do not act on the selected server, so a stale choice must not block them.
         const ANY: &[&str] = &[
             "platform", "get_settings", "save_settings", "overview", "performance", "clean_up", "changes", "servers_dir", "server_folders",
             "address", "fx_builds", "browse", "create_server", "add_server", "delete_server", "server_save", "db_overview", "db_drop",
-            "db_set_shared", "mcp_info", "install_mariadb", "install_fxserver", "updates_check", "update_artifacts", "update_txadmin", "test_webhook", "dock5_info", "system_update", "db_backups", "db_backup_delete",
+            "db_set_shared", "mcp_info", "install_mariadb", "install_fxserver", "updates_check", "update_artifacts", "update_txadmin", "test_webhook", "dock5_info", "system_update", "db_backups", "db_backup_delete", "library_list", "library_load", "library_delete", "library_folder",
         ];
         // Everything else is refused rather than run on some other server.
         if !ANY.contains(&cmd) && !self.store.get().servers.iter().any(|s| s.path == server) {
@@ -322,7 +328,11 @@ impl App {
             "servers_dir" => out(&self.servers_dir),
             "performance" => out(perf::snapshot(self)),
             "server_folders" => out(manage::servers(self)),
-            "delete_server" => out(manage::delete(self, arg(&a, "path")?)?),
+            "delete_server" => out(manage::delete(self, arg(&a, "path")?, arg::<Option<bool>>(&a, "keep")?.unwrap_or(false))?),
+            "library_list" => out(library::list(self)),
+            "library_load" => out(library::load(self, &arg::<String>(&a, "file")?)?),
+            "library_delete" => out(library::delete(self, &arg::<String>(&a, "file")?)?),
+            "library_folder" => out(library::open_folder(self)?),
             _ => Err(format!("Unknown command '{cmd}'.")),
         }
     }

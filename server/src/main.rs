@@ -223,6 +223,10 @@ fn handle(mut request: Request, panel: &Panel) {
     if cmd == "backup_file" {
         return send_backup(request, &panel.app, &args);
     }
+    if cmd == "library_file" {
+        let found = panel.app.library_path(args["file"].as_str().unwrap_or_default());
+        return send_file(request, found, "application/octet-stream");
+    }
     // Each browser tab has its own selected server.
     let chosen = find(&request, "X-Dock5-Server").map(percent_decode);
     let mut result = match &chosen {
@@ -245,11 +249,14 @@ fn handle(mut request: Request, panel: &Panel) {
 
 fn send_backup(request: Request, app: &App, args: &Value) {
     let (db, file) = (args["db"].as_str().unwrap_or_default(), args["file"].as_str().unwrap_or_default());
-    let opened = app.backup_path(db, file).and_then(|path| std::fs::File::open(path).map_err(|e| e.to_string()));
-    match opened {
+    send_file(request, app.backup_path(db, file), "application/sql");
+}
+
+fn send_file(request: Request, path: Result<PathBuf, String>, kind: &str) {
+    match path.and_then(|path| std::fs::File::open(path).map_err(|e| e.to_string())) {
         Ok(data) => {
             let response = Response::from_file(data)
-                .with_header(header("Content-Type", "application/sql"))
+                .with_header(header("Content-Type", kind))
                 .with_header(header("Cache-Control", "no-store"))
                 .with_header(header("X-Content-Type-Options", "nosniff"));
             let _ = request.respond(response);

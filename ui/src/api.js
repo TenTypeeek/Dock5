@@ -53,6 +53,16 @@ export async function downloadBackup(db, file) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
+/** Web panel only: saves any backup, full ones included, to the person's own computer. */
+export async function downloadAny(file) {
+  const data = await (await send('/api/library_file', { file })).blob();
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(data);
+  link.download = file;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
 export const invoke = web
   ? (cmd, args = {}) => request(`/api/${cmd}`, args)
   : (cmd, args = {}) => tauri.core.invoke('rpc', { cmd, args });
